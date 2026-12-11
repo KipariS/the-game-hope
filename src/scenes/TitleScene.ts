@@ -35,8 +35,8 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(1, 1);
 
     const start = () => {
-      prompt.setText(t('title.started'));
       services.analytics.track('title_start_pressed');
+      this.scene.start('Level');
     };
     this.input.keyboard?.once('keydown', start);
     this.input.once('pointerdown', start);
