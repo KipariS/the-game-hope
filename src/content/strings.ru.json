@@ -7,5 +7,5 @@
   "level.hint.move": "Бег: A D или ← →",
   "level.hint.jump": "Прыжок: Пробел (или W / ↑)",
   "level.hint.ladder": "Лестница: W S или ↑ ↓",
-  "level.hint.keys": "R — заново, Esc — в меню"
+  "level.hint.keys": "R — заново, Esc — в меню, G — сетка столкновений"
 }

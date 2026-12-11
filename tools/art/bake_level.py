@@ -1,0 +1,681 @@
+"""Paints a Tiled level into seamless pixel art (style "Ржавый закат", 64 px heroine scale).
+
+Run:  python3 tools/art/bake_level.py [level-name]      (default: test-level)
+Reads: src/assets/levels/<level>.json  (tile property `material` says what to paint)
+Writes src/assets/levels/<level>/:
+  world.png     everything the hero stands on and walks past, level-sized, transparent sky and windows
+  sky.png       1280x720 sunset sky with the sun (does not scroll)
+  city_far.png  far skyline, tiles horizontally (scrolls slowly)
+  city_near.png near ruins with a few lit windows, tiles horizontally
+
+Collisions stay on the 32 px grid, but nothing here is drawn per tile: edges are broken
+with noise, soil layers follow a smooth line, and props are painted on top.
+Same seed -> same picture, so re-running after a level edit only changes what moved.
+"""
+import json
+import math
+import random
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from palette import rgb, rgba  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+LEVEL = sys.argv[1] if len(sys.argv) > 1 else 'test-level'
+SCREEN_W, SCREEN_H = 1280, 720
+
+BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+
+
+def dith(x, y, t):
+    """Ordered dithering: True if this pixel takes the 'next' colour for a blend t in 0..1."""
+    return t * 16 > BAYER[y % 4][x % 4] + .5
+
+
+def vnoise(seed, scale):
+    rnd = random.Random(seed)
+    pts = [rnd.random() for _ in range(4096)]
+
+    def f(x):
+        x = x / scale
+        i = math.floor(x)
+        t = x - i
+        t = t * t * (3 - 2 * t)
+        return pts[i % 4096] * (1 - t) + pts[(i + 1) % 4096] * t
+    return f
+
+
+def mix(a, b, k):
+    return tuple(int(a[i] + (b[i] - a[i]) * k) for i in range(3)) + (255,)
+
+
+# ------------------------------------------------------------------ level
+level = json.loads((ROOT / f'src/assets/levels/{LEVEL}.json').read_text())
+T = level['tilewidth']
+GW, GH = level['width'], level['height']
+W, H = GW * T, GH * T
+mat_by_gid = {}
+for ts in level['tilesets']:
+    for tile in ts.get('tiles', []):
+        for p in tile.get('properties', []):
+            if p['name'] == 'material':
+                mat_by_gid[ts['firstgid'] + tile['id']] = p['value']
+
+
+def grid_of(name):
+    layer = next(lyr for lyr in level['layers'] if lyr['name'] == name)
+    return [[mat_by_gid.get(layer['data'][y * GW + x] & 0x1FFFFFFF) for x in range(GW)] for y in range(GH)]
+
+
+WORLD, BACK = grid_of('world'), grid_of('background')
+
+
+def cell(g, x, y):
+    tx, ty = int(x) // T, int(y) // T
+    if 0 <= tx < GW and 0 <= ty < GH:
+        return g[ty][tx]
+    return None
+
+
+img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+px = img.load()
+d = ImageDraw.Draw(img)
+rr = random.Random(2026)
+
+
+def put(x, y, role_or_rgba):
+    if 0 <= x < W and 0 <= y < H:
+        px[x, y] = rgba(role_or_rgba) if isinstance(role_or_rgba, str) else role_or_rgba
+
+
+# ------------------------------------------------------------------ brickwork
+DARK = dict(b='bg', s='bg_s', h='bg_h', m='outline')
+LIT = dict(b='brick', s='brick_s', h='brick_h', m='mortar')
+
+
+def brickwork(mask, x0, y0, x1, y1, fam, seed, damage=0.0):
+    """Irregular courses 8 px high, bricks 14-26 px long, chipped and darkened at random."""
+    rb = random.Random(seed)
+    for y in range(y0 - y0 % 8, y1, 8):
+        x = x0 - rb.randint(0, 20)
+        while x < x1:
+            bl = rb.randint(14, 26)
+            kind = rb.random()
+            for yy in range(y, y + 8):
+                for xx in range(max(x, x0), min(x + bl, x1)):
+                    if not (0 <= yy < H) or not mask(xx, yy):
+                        continue
+                    if yy == y + 7 or xx == x + bl - 1:
+                        col = fam['m']
+                    elif kind < damage:
+                        col = fam['m'] if (xx + yy) % 2 else fam['s']      # missing brick
+                    elif yy == y:
+                        col = fam['h']
+                    elif yy >= y + 5 and (xx * 7 + yy * 3) % 5 == 0:
+                        col = fam['s']
+                    else:
+                        col = fam['b']
+                    if kind > .93 and col == fam['b']:
+                        col = fam['s']                                     # dark brick
+                    if .88 < kind < .9 and yy == y + 1 and col == fam['b']:
+                        col = fam['h']                                     # worn edge
+                    px[xx, yy] = rgba(col)
+            x += bl
+
+
+# ------------------------------------------------------------------ back wall with windows
+jy_n1, jy_n2, jx_n = vnoise(21, 9), vnoise(22, 3), vnoise(23, 1)
+back_top = {}
+for tx in range(GW):
+    rows = [ty for ty in range(GH) if BACK[ty][tx] == 'backwall']
+    if rows:
+        back_top[tx] = rows[0] * T
+
+
+def back_mask(x, y):
+    """Back wall pixels: grid cells, with brick-course-ragged sides and a jagged ruined top."""
+    course = y // 8
+    jx = int((jx_n(course * 1.7) - .5) * 14)
+    if cell(BACK, x + jx, y) != 'backwall':
+        return False
+    top = back_top.get((x + jx) // T)
+    if top is not None and y < top + 40:
+        jag = top + (jy_n1(x) - .5) * 26 + (jy_n2(x) - .5) * 10 + 12
+        return y >= jag
+    return True
+
+
+xs = [tx * T for tx in back_top]
+if xs:
+    bx0, bx1 = min(xs) - 16, max(xs) + T + 16
+    brickwork(back_mask, bx0, 0, bx1, H, DARK, 3, damage=.05)
+
+    # windows: rectangles of empty background cells under the wall top
+    windows, seen = [], set()
+    for ty in range(GH):
+        for tx in range(GW):
+            if BACK[ty][tx] or (tx, ty) in seen or tx not in back_top or ty * T < back_top[tx]:
+                continue
+            x1 = tx
+            while x1 + 1 < GW and not BACK[ty][x1 + 1] and (x1 + 1) in back_top and ty * T >= back_top[x1 + 1]:
+                x1 += 1
+            y1 = ty
+            while y1 + 1 < GH and all(not BACK[y1 + 1][c] for c in range(tx, x1 + 1)):
+                y1 += 1
+            for yy in range(ty, y1 + 1):
+                for xx in range(tx, x1 + 1):
+                    seen.add((xx, yy))
+            windows.append((tx * T, ty * T, (x1 + 1) * T, (y1 + 1) * T))
+
+    for i, (wx0, wy0, wx1, wy1) in enumerate(windows):
+        # sill
+        d.rectangle((wx0 - 6, wy1 + 1, wx1 + 5, wy1 + 6), fill=rgba('floor'))
+        d.line((wx0 - 6, wy1 + 1, wx1 + 5, wy1 + 1), fill=rgba('floor_h'))
+        d.line((wx0 - 6, wy1 + 7, wx1 + 5, wy1 + 7), fill=rgba('outline'))
+        for k in range(wx0 - 4, wx1 + 4, rr.randint(9, 15)):
+            put(k, wy1 + 4, 'floor_s')
+        # lintel shadow
+        d.line((wx0, wy0 - 1, wx1 - 1, wy0 - 1), fill=rgba('outline'))
+        # broken glass in a corner
+        gx, gy = (wx0, wy0) if i % 2 == 0 else (wx1 - 1, wy0)
+        s = -1 if i % 2 else 1
+        d.polygon([(gx, gy), (gx + s * 12, gy), (gx, gy + 18)], fill=rgba('jacket_s'))
+        d.line((gx + s * 2, gy + 2, gx + s * 8, gy + 2), fill=rgba('jacket_h'))
+        d.line((gx + s * 1, gy + 3, gx + s * 1, gy + 10), fill=rgba('jacket_h'))
+        if i == 2:   # boards nailed across
+            d.line((wx0 - 8, wy0 + 26, wx1 + 8, wy0 + 50), fill=rgba('wood'), width=8)
+            d.line((wx0 - 8, wy0 + 30, wx1 + 8, wy0 + 54), fill=rgba('wood_s'), width=2)
+            d.line((wx0 - 8, wy0 + 22, wx1 + 8, wy0 + 46), fill=rgba('wood_h'), width=1)
+            put(wx0 - 4, wy0 + 26, 'metal'); put(wx1 + 4, wy0 + 49, 'metal')
+        if i == 3:   # curtain rag
+            for y in range(wy0, wy0 + 64):
+                for x in range(wx0, wx0 + 14 + (y - wy0) // 8):
+                    put(x, y, 'scarf_s' if (x + y // 4) % 5 else 'pants_s')
+
+    # light shafts falling from windows onto the floor
+    for (wx0, wy0, wx1, wy1) in windows:
+        floor_y = wy1
+        while floor_y < H and cell(WORLD, (wx0 + wx1) // 2, floor_y + 1) is None:
+            floor_y += 1
+        for y in range(wy1 + 8, floor_y + 1):
+            sh = (y - wy1) * .55
+            for x in range(int(wx0 + sh), int(wx1 + sh)):
+                if 0 <= x < W and back_mask(x, y) and dith(x, y, .45):
+                    px[x, y] = mix(px[x, y], rgb('light'), .18)
+
+    # plaster patches and dust
+    pn = vnoise(31, 6)
+    for (cx, cy, r) in ((bx0 + 260, 300, 22), (bx0 + 90, 560 - 120, 16)):
+        for y in range(cy - r, cy + r):
+            for x in range(cx - r * 2, cx + r * 2):
+                if 0 <= x < W and 0 <= y < H and back_mask(x, y) and \
+                        ((x - cx) / 2) ** 2 + (y - cy) ** 2 < r * r * (.6 + .4 * pn(x + y)):
+                    px[x, y] = rgba('bg_h' if y - cy < r * .6 else 'bg')
+    for _ in range(160):
+        x, y = rr.randint(bx0, bx1), rr.randint(0, H)
+        if back_mask(x, y):
+            put(x, y, 'bg_h' if rr.random() < .6 else 'sky2')
+
+# ------------------------------------------------------------------ ground (earth)
+def earth_cell(x, y):
+    return cell(WORLD, x, y) in ('earth',)
+
+
+sn1, sn2, sn3 = vnoise(1, 7), vnoise(2, 23), vnoise(3, 3)
+b1, b2, b3 = vnoise(4, 80), vnoise(5, 110), vnoise(6, 26)
+
+
+def surface_at(x):
+    """Visible top of the earth: grid top with a little wobble, banks rounded at steps."""
+    tx = x // T
+    ty = next((r for r in range(GH) if WORLD[r][tx] == 'earth'), GH)
+    top = ty * T
+    # round off the corner where a higher column meets a lower neighbour
+    for side in (-1, 1):
+        nx = (tx + side)
+        if 0 <= nx < GW:
+            nty = next((r for r in range(GH) if WORLD[r][nx] in ('earth', 'concrete', 'rubble')), GH)
+            if nty > ty and WORLD[ty][nx] is None:
+                edge = (tx + (1 if side > 0 else 0)) * T
+                dist = abs(edge - x)
+                if dist < 12:
+                    top += int((12 - dist) ** 2 / 12)
+    return top + int((sn1(x) - .5) * 3 + (sn3(x) - .5) * 1.5)
+
+
+def is_earth(x, y):
+    if not earth_cell(x, y):
+        # earth also bleeds a few px into empty cells beside a bank for a natural edge
+        return False
+    tx = x // T
+    lx = x - tx * T
+    # ragged vertical sides of banks and the ditch
+    for side, near in ((-1, lx < 4), (1, lx > T - 5)):
+        if near:
+            nx = tx + side
+            if 0 <= nx < GW and WORLD[y // T][nx] is None:
+                if (sn3(y * 1.3 + tx * 17) - .5) * 8 > (lx if side < 0 else T - 1 - lx) - 2:
+                    return False
+    return True
+
+
+SURF = [surface_at(x) for x in range(W)]
+# a smoothed copy of the surface: soil layers follow it, so they flow instead of stepping with the grid
+R = 90
+pref = [0]
+for v in SURF:
+    pref.append(pref[-1] + min(v, H))
+SMOOTH = [(pref[min(W, x + R)] - pref[max(0, x - R)]) / (min(W, x + R) - max(0, x - R)) for x in range(W)]
+for x in range(W):
+    s = SURF[x]
+    sm = SMOOTH[x]
+    L1 = 8 + b3(x) * 6                       # topsoil
+    L2 = 44 + (b1(x) - .5) * 26              # pale clay band starts
+    L3 = L2 + 10 + b3(x + 99) * 8            # clay band ends
+    L4 = 120 + (b2(x) - .5) * 40             # deep dark soil
+    for y in range(0, H):
+        if y < s and earth_cell(x, y) and cell(WORLD, x, y - T) is None:
+            continue                         # above the wobbly surface: leave empty
+        if not is_earth(x, y):
+            continue
+        dd = y - s if y >= s else 0
+        ds = y - sm                          # depth along the smooth line, so layers flow
+        if dd == 0 and cell(WORLD, x, y - 1) is None:
+            col = 'wood'                     # dry crust
+        elif dd == 1 and cell(WORLD, x, y - 2) is None:
+            col = 'wood_s'
+        elif ds < L1:
+            col = 'fur' if dith(x, y, .35) else 'wood_s'
+        elif ds < L2:
+            col = 'wood_s' if dith(x, y, max(0, 1 - (ds - L1) / 6)) else 'mortar'
+        elif ds < L3:
+            col = 'fur' if 2 < ds - L2 and L3 - ds > 2 else ('fur_s' if dith(x, y, .5) else 'mortar')
+        elif ds < L4:
+            col = 'bg_s' if dith(x, y, max(0, (ds - (L4 - 12)) / 12)) else 'mortar'
+        else:
+            col = 'bg_s'
+        if ds > L1 and rr.random() < .012:
+            col = 'floor_s'                  # grit
+        px[x, y] = rgba(col)
+    # dark outline on the very top edge of the earth for readability
+    if is_earth(x, s) and cell(WORLD, x, s - 1) is None and s - 1 >= 0 and px[x, s - 1][3] == 0:
+        px[x, s - 1] = rgba('outline')
+
+
+# back soil in pits: empty pixels lower than the ground on both sides
+for x in range(W):
+    left = min(SURF[max(0, x - 90):x + 1])
+    right = min(SURF[x:x + 91])
+    level_y = max(left, right) + 4 + int((sn2(x * 2) - .5) * 10)
+    for y in range(level_y, H):
+        if px[x, y][3] == 0 and cell(WORLD, x, y) is None and not cell(BACK, x, y):
+            px[x, y] = rgba('bg_s' if dith(x, y, .6 + .3 * min(1, (y - level_y) / 40)) else 'mortar')
+
+
+def rock(cx, cy, rx, ry, keep=is_earth):
+    for y in range(int(cy - ry - 2), int(cy + ry + 3)):
+        for x in range(int(cx - rx - 2), int(cx + rx + 3)):
+            if not (0 <= x < W and 0 <= y < H) or (keep and not keep(x, y)):
+                continue
+            v = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+            if v <= 1:
+                lit = (cx - x) / rx + (cy - y) / ry
+                col = 'floor_h' if lit > .9 else 'floor' if lit > -.5 else 'floor_s'
+                if dith(x, y, .3) and col == 'floor' and lit < 0:
+                    col = 'floor_s'
+                px[x, y] = rgba(col)
+            elif v <= 1.3 and y >= cy - ry * .3:
+                px[x, y] = rgba('outline')
+
+
+for _ in range(int(W / 28)):
+    x = rr.randint(0, W - 1)
+    y = SURF[x] + rr.randint(40, 210)
+    if y < H - 8:
+        rock(x, y, rr.randint(6, 20), rr.randint(4, 11))
+for _ in range(int(W / 9)):
+    x = rr.randint(0, W - 1)
+    y = SURF[x] + rr.randint(10, 90)
+    if y < H - 2:
+        rock(x, y, rr.randint(2, 4), rr.randint(1, 2))
+
+# roots under open sky
+for _ in range(int(W / 70)):
+    x = rr.randint(0, W - 1)
+    if cell(BACK, x, SURF[x] - 4) or cell(WORLD, x, SURF[x]) != 'earth':
+        continue
+    y = SURF[x] + 3
+    for i in range(rr.randint(14, 36)):
+        if is_earth(x, y):
+            put(x, y, 'outline' if i % 4 else 'mortar')
+            if i % 5 == 2:
+                put(x + 1, y, 'outline')
+        y += 1
+        x += rr.choice((-1, 0, 0, 1))
+
+
+# ------------------------------------------------------------------ buried finds (scale2x of the approved stamps)
+AK = {'O': 'outline', 'l': 'light', 'g': 'jacket_h', 'G': 'jacket', 'k': 'jacket_s', 'b': 'skin_h', 'B': 'floor_h',
+      'r': 'rust', 'R': 'scarf_s', 'm': 'metal', 'M': 'metal_s', 'y': 'sky1', 'p': 'pants', 'P': 'pants_s'}
+ART = {
+    'gem': ["...O...", "..OlO..", ".OlggO.", "OlggGGO", ".OgGkO.", "..OkO..", "...O..."],
+    'skull': ["..OOOO...", ".ObbbbBO.", "ObbbbbbBO", "ObOObOOBO", "ObOObOOBO", ".ObbbbbO.", "..ObObO..", "...OOO..."],
+    'bone': ["OO.........OO", "bBOOOOOOOOObO", ".ObbbbbbbbbO.", "bBOOOOOOOOObO", "OO.........OO"],
+    'can': ["OOOOOO", "ORrrRO", "OrrrrO", "OyyyyO", "OrRrrO", "ORrrRO", "OOOOOO"],
+    'board': ["OOOOOOOOOOOO", "OGGGGkGGGGGO", "OGmOmGGlGyGO", "OGmOmGkkkkGO", "OGGGGGGlGyGO", "OOOOOOOOOOOO",
+              ".m.m.m.m.m.."],
+    'pipe': ["OOOOOOOOOOOOOOOOOO", "OmmmmmmmmmmmmmmrmO", "OMMMMrMMMMMMMMMMMO", "OOOOOOOOOOOOOOOOOO"],
+    'tire': ["...OOOOOO...", ".OOPPPPPPOO.", "OPPpOOOOpPPO", "OPpO....OpPO", "OPpO....OpPO", "OPPpOOOOpPPO",
+             ".OOPPPPPPOO.", "...OOOOOO..."],
+    'radio': ["......O.....", "......O.....", "OOOOOOOOOOOO", "OMMMMMMMMMMO", "OMOOOMmlmMMO", "OMOyOMmmmMMO",
+              "OMOOOMMMMMMO", "OOOOOOOOOOOO"],
+}
+
+
+def scale2x(rows):
+    """EPX/Scale2x: doubles a sprite and keeps diagonals smooth, so small props match the 64 px scale."""
+    h, w = len(rows), len(rows[0])
+    g = lambda x, y: rows[y][x] if 0 <= x < w and 0 <= y < h else '.'
+    out = [[''] * (w * 2) for _ in range(h * 2)]
+    for y in range(h):
+        for x in range(w):
+            p, a, b, c, dd = g(x, y), g(x, y - 1), g(x + 1, y), g(x - 1, y), g(x, y + 1)
+            e0 = e1 = e2 = e3 = p
+            if c == a and c != dd and a != b: e0 = a
+            if a == b and a != c and b != dd: e1 = b
+            if dd == c and dd != b and c != a: e2 = c
+            if b == dd and b != a and dd != c: e3 = dd
+            out[y * 2][x * 2], out[y * 2][x * 2 + 1], out[y * 2 + 1][x * 2], out[y * 2 + 1][x * 2 + 1] = e0, e1, e2, e3
+    return out
+
+
+def stamp(name, x, y):
+    for j, r in enumerate(scale2x(ART[name])):
+        for i, ch in enumerate(r):
+            if ch != '.' and is_earth(x + i, y + j):
+                put(x + i, y + j, AK[ch])
+
+
+def sparkle(x, y):
+    """Very quiet glint: four dim pixels."""
+    for dx, dy in ((0, -3), (0, 3), (-3, 0), (3, 0)):
+        if is_earth(x + dx, y + dy):
+            put(x + dx, y + dy, 'sky1')
+    put(x, y, 'light')
+
+
+finds = [('pipe', .12, 50), ('gem', .3, 70), ('skull', .45, 56), ('bone', .47, 74), ('board', .6, 60),
+         ('can', .7, 24), ('tire', .8, 120), ('gem', .9, 64), ('radio', .55, 150)]
+for name, fx, depth in finds:
+    x = int(W * fx)
+    stamp(name, x, SURF[x] + depth)
+    if name == 'gem':
+        sparkle(x + 7, SURF[x] + depth + 7)
+
+# ------------------------------------------------------------------ concrete slabs
+cn = vnoise(41, 5)
+for ty in range(GH):
+    for tx in range(GW):
+        if WORLD[ty][tx] != 'concrete':
+            continue
+        y0 = ty * T
+        under_earth = ty + 1 < GH and WORLD[ty + 1][tx] == 'earth'
+        thick = 14 if under_earth else 22
+        left_open = tx == 0 or WORLD[ty][tx - 1] not in ('concrete', 'brick')
+        right_open = tx == GW - 1 or WORLD[ty][tx + 1] not in ('concrete', 'brick')
+        for x in range(tx * T, tx * T + T):
+            bot = y0 + thick - int(cn(x) * 4)
+            lx = x - tx * T
+            top = y0
+            if right_open and lx > T - 14:           # broken end
+                top += int((lx - (T - 14)) * .5 + cn(x * 3) * 3)
+                bot -= int((lx - (T - 14)) * .4)
+            if left_open and lx < 14 and not under_earth:
+                top += int((14 - lx) * .5 + cn(x * 3) * 3)
+                bot -= int((14 - lx) * .4)
+            for y in range(top, bot):
+                col = 'floor_h' if y == top else 'floor' if y < bot - 3 else 'floor_s'
+                if y == top + 1:
+                    col = 'floor_s' if (x // 24) % 2 and x % 24 == 0 else 'floor'
+                if (x * 13 + y * 7) % 29 == 0:
+                    col = 'floor_s'
+                put(x, y, col)
+            put(x, bot, 'outline')
+            if under_earth:
+                for y in range(bot + 1, y0 + T):
+                    put(x, y, 'mortar' if dith(x, y, .7) else 'bg_s')
+        if right_open and not under_earth:          # rebar
+            ex = tx * T + T
+            d.line((ex - 2, y0 + 6, ex + 10, y0 - 2), fill=rgba('rust'))
+            d.line((ex - 2, y0 + 12, ex + 8, y0 + 18), fill=rgba('rust'))
+            d.line((ex - 3, y0 + 16, ex + 4, y0 + 26), fill=rgba('metal_s'))
+
+# ------------------------------------------------------------------ lit brick walls
+def lit_mask(x, y):
+    if cell(WORLD, x, y) != 'brick':
+        return False
+    tx, ty = x // T, y // T
+    if ty == 0 or WORLD[ty - 1][tx] != 'brick':     # broken top of a wall
+        return y - ty * T >= int(sn2(x * 3) * 14 + sn1(x) * 6)
+    return True
+
+
+brickwork(lit_mask, 0, 0, W, H, LIT, 7, damage=.03)
+for y in range(H):
+    for x in range(W):
+        if lit_mask(x, y):
+            for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1)):
+                if 0 <= nx < W and 0 <= ny < H and px[nx, ny][3] == 0 and not lit_mask(nx, ny):
+                    px[nx, ny] = rgba('outline')
+
+# door jambs: a brick wall that ends above the floor gets posts and a lintel beam (no collision)
+for tx in range(GW):
+    for ty in range(1, GH):
+        if WORLD[ty - 1][tx] == 'brick' and WORLD[ty][tx] is None:
+            fy = ty
+            while fy < GH and WORLD[fy][tx] is None:
+                fy += 1
+            if fy - ty > 4:
+                continue
+            x0, y0, y1 = tx * T, ty * T, fy * T
+            jamb = lambda x, y, x0=x0, y0=y0, y1=y1: (x0 + T - 14 <= x < x0 + T) and y0 <= y < y1
+            brickwork(jamb, x0 + T - 14, y0, x0 + T, y1, LIT, 9)
+            for y in range(y0, y1):
+                put(x0 + T - 15, y, 'outline'); put(x0 + T, y, 'outline')
+            d.rectangle((x0 - 6, y0, x0 + T + 2, y0 + 6), fill=rgba('wood_s'), outline=rgba('outline'))
+            d.line((x0 - 5, y0 + 1, x0 + T + 1, y0 + 1), fill=rgba('wood'))
+
+# ------------------------------------------------------------------ ladders
+for tx in range(GW):
+    ty = 0
+    while ty < GH:
+        if WORLD[ty][tx] != 'ladder':
+            ty += 1
+            continue
+        y0 = ty * T
+        while ty < GH and WORLD[ty][tx] == 'ladder':
+            ty += 1
+        y1 = ty * T
+        x0 = tx * T + 5
+        x1 = tx * T + T - 8
+        for y in range(y0 - 6, y1):
+            for rx in (x0, x1):
+                put(rx - 1, y, 'outline'); put(rx, y, 'wood_h'); put(rx + 1, y, 'wood'); put(rx + 2, y, 'wood_s')
+                put(rx + 3, y, 'outline')
+            if (y - y0) % 14 == 6:
+                for x in range(x0 + 3, x1):
+                    put(x, y, 'wood_h'); put(x, y + 1, 'wood'); put(x, y + 2, 'wood_s'); put(x, y + 3, 'outline')
+
+# ------------------------------------------------------------------ planks
+for ty in range(GH):
+    tx = 0
+    while tx < GW:
+        if WORLD[ty][tx] != 'plank':
+            tx += 1
+            continue
+        start = tx
+        while tx < GW and WORLD[ty][tx] == 'plank':
+            tx += 1
+        x0, x1, y0 = start * T - 4, tx * T + 4, ty * T
+        d.rectangle((x0, y0, x1, y0 + 6), fill=rgba('wood'))
+        d.line((x0, y0, x1, y0), fill=rgba('wood_h'))
+        d.line((x0, y0 + 5, x1, y0 + 5), fill=rgba('wood_s'))
+        d.rectangle((x0 - 1, y0 - 1, x1 + 1, y0 + 7), outline=rgba('outline'))
+        for k in range(x0 + 10, x1, 22):
+            put(k, y0 + 2, 'wood_s'); put(k + 1, y0 + 2, 'wood_s')
+        # supports down to whatever is below
+        for sx in (x0 + 6, x1 - 9):
+            y = y0 + 8
+            while y < H and px[sx, y][3] == 0 and cell(WORLD, sx, y) in (None, 'plank') and y < y0 + 260:
+                y += 1
+            inside = cell(BACK, sx, y0 + 10) == 'backwall'
+            if inside:   # bracket on the wall
+                d.polygon([(sx, y0 + 7), (sx + 4, y0 + 7), (sx + 4, y0 + 20)], fill=rgba('metal_s'))
+            else:
+                d.rectangle((sx - 1, y0 + 7, sx + 4, y), fill=rgba('outline'))
+                d.rectangle((sx, y0 + 7, sx + 3, y), fill=rgba('wood_s'))
+                d.line((sx, y0 + 7, sx, y), fill=rgba('wood'))
+
+# ------------------------------------------------------------------ crates
+def crate(x, y):
+    for yy in range(T):
+        for xx in range(T):
+            col = 'wood'
+            if yy % 8 == 7:
+                col = 'wood_s'
+            elif yy % 8 == 0:
+                col = 'wood_h'
+            put(x + xx, y + yy, col)
+    for i in range(4, 28):
+        put(x + i, y + 31 - i, 'wood_d'); put(x + i, y + 30 - i, 'wood_h'); put(x + i, y + 32 - i, 'wood_s')
+        put(x + i, y + 29 - i, 'wood')
+    for i in range(T):
+        for (xx, yy) in ((i, 1), (i, 2), (i, 3), (i, 28), (i, 29), (i, 30), (1, i), (2, i), (3, i), (28, i), (29, i), (30, i)):
+            put(x + xx, y + yy, 'wood_s')
+        for (xx, yy) in ((i, 0), (i, 31), (0, i), (31, i)):
+            put(x + xx, y + yy, 'outline')
+        if 0 < i < 31:
+            put(x + i, y + 1, 'wood_h'); put(x + 1, y + i, 'wood_h')
+    for (xx, yy) in ((2, 2), (29, 2), (2, 29), (29, 29)):
+        put(x + xx, y + yy, 'metal')
+
+
+for ty in range(GH):
+    for tx in range(GW):
+        if WORLD[ty][tx] == 'crate':
+            crate(tx * T, ty * T)
+
+# ------------------------------------------------------------------ rubble heaps
+for ty in range(GH):
+    for tx in range(GW):
+        if WORLD[ty][tx] != 'rubble':
+            continue
+        cx0 = tx * T
+        for _ in range(14):
+            rock(cx0 + rr.randint(2, T - 2), ty * T + rr.randint(6, T - 4), rr.randint(4, 10), rr.randint(3, 7), keep=None)
+        for _ in range(3):
+            bx, by = cx0 + rr.randint(0, T - 10), ty * T + rr.randint(2, T - 8)
+            d.rectangle((bx, by, bx + 10, by + 5), fill=rgba('brick'), outline=rgba('outline'))
+            d.line((bx + 1, by + 1, bx + 9, by + 1), fill=rgba('brick_h'))
+
+# ------------------------------------------------------------------ surface details outside
+for x in range(W):
+    s = SURF[x]
+    if cell(BACK, x, s - 4) or cell(WORLD, x, s) != 'earth' or cell(WORLD, x, s - 1) is not None:
+        continue
+    if rr.random() < .2:
+        h = rr.randint(2, 9)
+        lean = rr.choice((-1, 0, 0, 1))
+        for i in range(h):
+            xx = x + (lean if i > h * .6 else 0)
+            put(xx, s - 2 - i, 'wood_h' if i >= h - 2 else 'wood' if i > 1 else 'wood_s')
+    if rr.random() < .03:
+        rock(x, s - 1, rr.randint(2, 4), rr.randint(1, 2), keep=None)
+
+# rubble spilling out of the doorway and debris on floors
+for ty in range(1, GH):
+    for tx in range(GW):
+        if WORLD[ty][tx] in ('concrete',) and WORLD[ty - 1][tx] is None and rr.random() < .35:
+            for _ in range(rr.randint(1, 4)):
+                rock(tx * T + rr.randint(0, T), ty * T - 1, rr.randint(2, 5), rr.randint(1, 3), keep=None)
+
+# utility pole and a sagging wire from the ruin
+outside = [x for x in range(W) if not cell(BACK, x, SURF[x] - 4) and cell(WORLD, x, SURF[x]) == 'earth']
+if outside:
+    pole_x = outside[int(len(outside) * .55)]
+    base = SURF[pole_x] + 6
+    top = (pole_x + 30, max(40, base - 380))
+    d.line((pole_x, base, top[0], top[1]), fill=rgba('outline'), width=9)
+    d.line((pole_x + 1, base, top[0] + 1, top[1]), fill=rgba('wood_d'), width=5)
+    d.line((pole_x - 1, base, top[0] - 1, top[1]), fill=rgba('wood_s'), width=1)
+    d.line((top[0] - 18, top[1] + 14, top[0] + 26, top[1] + 20), fill=rgba('outline'), width=4)
+    wall_x = max(xs) + T if xs else 0
+    wy0 = (back_top.get(max(back_top)) if back_top else 200) + 30
+    for x in range(wall_x, top[0]):
+        t = (x - wall_x) / max(1, top[0] - wall_x)
+        y = wy0 + t * (top[1] + 16 - wy0) + math.sin(t * math.pi) * 70
+        put(x, int(y), 'outline')
+    for x in range(top[0], min(W, top[0] + 500)):
+        t = (x - top[0]) / 500
+        put(x, int(top[1] + 18 + math.sin(t * math.pi) * 90 + t * 60), 'outline')
+
+out_dir = ROOT / f'src/assets/levels/{LEVEL}'
+out_dir.mkdir(exist_ok=True)
+img.save(out_dir / 'world.png', optimize=True)
+
+# ------------------------------------------------------------------ sky
+HORIZON = 600       # screen y where the sky is brightest
+sky = Image.new('RGBA', (SCREEN_W, SCREEN_H))
+sp = sky.load()
+BANDS = ['city', 'sky4', 'sky3', 'sky2', 'sky1', 'sky1']
+for y in range(SCREEN_H):
+    t = min(len(BANDS) - 1.001, max(0, y / HORIZON * (len(BANDS) - 1)))
+    i, f = int(t), t - int(t)
+    for x in range(SCREEN_W):
+        sp[x, y] = rgba(BANDS[i + 1] if dith(x, y, f) else BANDS[i])
+sd = ImageDraw.Draw(sky)
+sd.ellipse((900 - 52, 470 - 52, 900 + 52, 470 + 52), fill=rgba('sky1'))
+sd.ellipse((900 - 44, 470 - 44, 900 + 44, 470 + 44), fill=rgba('light'))
+sky.save(out_dir / 'sky.png', optimize=True)
+
+
+# ------------------------------------------------------------------ skylines (wrap horizontally)
+def skyline(seed, width, height, base, hmin, hmax, wmin, wmax, col, cut, windows):
+    im = Image.new('RGBA', (width, height), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(im)
+    rnd = random.Random(seed)
+    x = 0
+    while x < width:
+        bw, bh = rnd.randint(wmin, wmax), rnd.randint(hmin, hmax)
+        top = base - bh
+        for ox in (0, -width):
+            sd.rectangle((x + ox, top, x + bw + ox, height), fill=rgba(col))
+        r = rnd.random()
+        for ox in (0, -width):
+            if r < .3:
+                sd.polygon([(x + ox, top), (x + bw + ox, top), (x + ox + rnd.randint(0, bw), top - rnd.randint(6, 18))],
+                           fill=rgba(col))
+            elif r < .45:
+                ax = x + ox + rnd.randint(4, max(5, bw - 4))
+                sd.line((ax, top, ax + rnd.randint(-4, 4), top - rnd.randint(10, 26)), fill=rgba(col), width=2)
+        if .45 <= r < .62:   # a bite taken out of the roof
+            bx = x + rnd.randint(0, bw // 2)
+            for ox in (0, -width):
+                sd.polygon([(bx + ox, top - 1), (bx + bw // 2 + ox, top - 1), (bx + bw // 3 + ox, top + rnd.randint(8, 20))],
+                           fill=(0, 0, 0, 0))
+        if windows:
+            for wy in range(top + 8, height - 6, 12):
+                for wx in range(x + 4, x + bw - 3, 8):
+                    if rnd.random() < .05:
+                        for ox in (0, -width):
+                            sd.rectangle((wx + ox, wy, wx + 2 + ox, wy + 2), fill=rgba('sky1'))
+        x += bw + rnd.randint(-4, 8)
+    return im
+
+
+skyline(11, 1600, 420, 200, 70, 200, 20, 56, 'sky4', 'sky2', False).save(out_dir / 'city_far.png', optimize=True)
+skyline(12, 1600, 300, 100, 30, 140, 16, 40, 'city', 'sky3', True).save(out_dir / 'city_near.png', optimize=True)
+print(f'baked {LEVEL}: world {W}x{H}, {len(windows) if xs else 0} windows')

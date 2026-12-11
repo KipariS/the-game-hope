@@ -1,5 +1,9 @@
 import Phaser from 'phaser';
-import { BUILD_ID, GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { BUILD_ID, UI_SCALE } from '../config';
+
+// The title screen is drawn in the old 480×270 layout and zoomed to the real resolution.
+const GAME_WIDTH = 480;
+const GAME_HEIGHT = 270;
 import { t } from '../content';
 import { services } from '../services';
 
@@ -12,6 +16,13 @@ export class TitleScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.cameras.main.setZoom(UI_SCALE).centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+    // Render text at full resolution so it stays sharp after the zoom.
+    const sharpText = (obj: Phaser.GameObjects.GameObject) => {
+      if (obj instanceof Phaser.GameObjects.Text) obj.setResolution(UI_SCALE);
+    };
+    this.events.on(Phaser.Scenes.Events.ADDED_TO_SCENE, sharpText);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, sharpText));
     this.drawCity();
     this.addAsh();
 
