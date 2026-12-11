@@ -10,7 +10,7 @@ import worldUrl from '../assets/levels/test-level/world.png';
 import skyUrl from '../assets/levels/test-level/sky.png';
 import cityFarUrl from '../assets/levels/test-level/city_far.png';
 import cityNearUrl from '../assets/levels/test-level/city_near.png';
-import { createHeroineAnims, HEROINE, heroineTimeScale, preloadHeroine } from './art/heroineSprites';
+import { createHeroineAnims, HEROINE, playHeroine, preloadHeroine } from './art/heroineSprites';
 import { TouchControls } from './ui/TouchControls';
 
 const FONT = 'monospace';
@@ -130,8 +130,7 @@ export class LevelScene extends Phaser.Scene {
     this.sprite.setPosition(Math.round(hero.centerX + HEROINE.bodyOffsetX * hero.facing), Math.round(hero.bottom));
     this.sprite.setFlipX(hero.facing < 0);
     const state: HeroState = hero.state;
-    this.sprite.anims.play(HEROINE.anim(state), true);
-    this.sprite.anims.timeScale = heroineTimeScale(state, Math.abs(hero.vx));
+    playHeroine(this.sprite, state, Math.abs(hero.vx));
     // On a ladder the animation only moves while the hero moves.
     if (state === 'climb') {
       if (hero.vy === 0) this.sprite.anims.pause();

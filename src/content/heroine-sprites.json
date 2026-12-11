@@ -3,15 +3,19 @@
   "frameWidth": 48,
   "frameHeight": 64,
   "bodyCenterX": 27,
+  "_runFrom": "Horizontal speed (px/s) from which the run cycle replaces the walk cycle.",
+  "runFrom": 140,
   "sheets": {
     "idle": "heroine_idle_48x64.png",
-    "walk": "heroine_walk_48x64_8f.png"
+    "walk": "heroine_walk_48x64_12f.png",
+    "run": "heroine_run_48x64_12f.png"
   },
   "anims": {
     "idle": { "sheet": "idle", "frames": [0], "fps": 1 },
-    "run": { "sheet": "walk", "frames": [0, 1, 2, 3, 4, 5, 6, 7], "fps": 9, "pixelsPerCycle": 48 },
-    "jump": { "sheet": "walk", "frames": [1], "fps": 1 },
-    "fall": { "sheet": "walk", "frames": [5], "fps": 1 },
+    "walk": { "sheet": "walk", "frames": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "fps": 13, "pixelsPerCycle": 48 },
+    "run": { "sheet": "run", "frames": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "fps": 20, "pixelsPerCycle": 73 },
+    "jump": { "sheet": "run", "frames": [5], "fps": 1 },
+    "fall": { "sheet": "run", "frames": [10], "fps": 1 },
     "climb": { "sheet": "idle", "frames": [0], "fps": 1 }
   }
 }

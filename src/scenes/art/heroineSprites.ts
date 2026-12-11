@@ -11,7 +11,9 @@ interface AnimDef {
   pixelsPerCycle?: number;
 }
 
-const anims = config.anims as Record<HeroState, AnimDef>;
+/** Animation names: the hero's states, plus `walk` (slow movement; `run` is used from `runFrom` px/s). */
+type AnimName = HeroState | 'walk';
+const anims = config.anims as Record<AnimName, AnimDef>;
 const sheets = config.sheets as Record<string, string>;
 
 // Every PNG in the heroine folder, by file name -> built URL.
@@ -29,8 +31,15 @@ export const HEROINE = {
   texture: key(anims.idle.sheet),
   /** Horizontal offset from the hitbox center to the sprite center (the backpack makes the drawing wider). */
   bodyOffsetX: config.frameWidth / 2 - config.bodyCenterX,
-  anim: (state: HeroState) => `heroine-${state}`,
 };
+
+/** Which animation to show: moving on the ground is a walk at low speed and a run above `runFrom`. */
+export function heroineAnim(state: HeroState, speed: number): AnimName {
+  if (state === 'run' && speed < config.runFrom) return 'walk';
+  return state;
+}
+
+const animKey = (name: AnimName) => `heroine-${name}`;
 
 export function preloadHeroine(scene: Phaser.Scene): void {
   for (const [name, file] of Object.entries(sheets)) {
@@ -39,8 +48,8 @@ export function preloadHeroine(scene: Phaser.Scene): void {
 }
 
 export function createHeroineAnims(scene: Phaser.Scene): void {
-  for (const [state, def] of Object.entries(anims)) {
-    const k = HEROINE.anim(state as HeroState);
+  for (const [name, def] of Object.entries(anims)) {
+    const k = animKey(name as AnimName);
     if (scene.anims.exists(k)) continue;
     scene.anims.create({
       key: k,
@@ -51,9 +60,16 @@ export function createHeroineAnims(scene: Phaser.Scene): void {
   }
 }
 
-/** Animation speed multiplier for the current state, e.g. faster steps when running faster. */
-export function heroineTimeScale(state: HeroState, speed: number): number {
-  const def = anims[state];
+/** Plays the right animation for the hero's state and speed, with steps matched to the speed. */
+export function playHeroine(sprite: Phaser.GameObjects.Sprite, state: HeroState, speed: number): void {
+  const name = heroineAnim(state, speed);
+  sprite.anims.play(animKey(name), true);
+  sprite.anims.timeScale = timeScale(name, speed);
+}
+
+/** Animation speed multiplier, so feet do not slide: faster steps when moving faster. */
+function timeScale(name: AnimName, speed: number): number {
+  const def = anims[name];
   if (!def.pixelsPerCycle) return 1;
   const naturalSpeed = (def.pixelsPerCycle * def.fps) / def.frames.length;
   return Math.max(0.3, speed / naturalSpeed);
