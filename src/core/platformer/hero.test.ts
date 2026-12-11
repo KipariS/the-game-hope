@@ -5,6 +5,7 @@ import { Hero, type HeroInput } from './hero';
 import { LevelGrid, parseTiledLevel, type TiledMap } from './level';
 
 const DT = 1 / 60;
+const T = 32;
 const NONE: HeroInput = { left: false, right: false, up: false, down: false, jump: false };
 
 /** Runs the hero for `seconds` with the same buttons held. */
@@ -14,7 +15,7 @@ function run(hero: Hero, grid: LevelGrid, seconds: number, input: Partial<HeroIn
   return events;
 }
 
-// 16px tiles. The hero is about 2 tiles tall.
+// 32px tiles. The hero is about 2 tiles tall.
 const room = LevelGrid.fromAscii([
   '#..............#', // 0
   '#..............#', // 1
@@ -27,16 +28,16 @@ const room = LevelGrid.fromAscii([
   '#.........H....#', // 8
   '#.........H....#', // 9
   '################', // 10 downstairs floor
-]);
-const upstairs = { x: 13 * 16 + 8, y: 6 * 16 };
-const downstairs = { x: 3 * 16 + 8, y: 10 * 16 };
+], T);
+const upstairs = { x: 13 * T + 8, y: 6 * T };
+const downstairs = { x: 3 * T + 8, y: 10 * T };
 
 describe('Hero movement', () => {
   it('falls and lands on the floor', () => {
-    const hero = new Hero(heroParams, { x: 40, y: 40 });
+    const hero = new Hero(heroParams, { x: 2 * T + 16, y: 3 * T });
     const events = run(hero, room, 1);
     expect(hero.onGround).toBe(true);
-    expect(hero.bottom).toBe(6 * 16);
+    expect(hero.bottom).toBe(6 * T);
     expect(events).toContain('land');
     expect(hero.state).toBe('idle');
   });
@@ -47,7 +48,7 @@ describe('Hero movement', () => {
     expect(hero.state).toBe('run');
     expect(hero.facing).toBe(1);
     run(hero, room, 3, { right: true });
-    expect(hero.x + heroParams.width).toBe(15 * 16);
+    expect(hero.x + heroParams.width).toBe(15 * T);
   });
 
   it('jumps about 3 tiles high and lands again', () => {
@@ -60,8 +61,8 @@ describe('Hero movement', () => {
       events.push(...hero.step({ ...NONE, jump: true }, room, DT));
       minY = Math.min(minY, hero.y);
     }
-    expect(startY - minY).toBeGreaterThan(44);
-    expect(startY - minY).toBeLessThan(56);
+    expect(startY - minY).toBeGreaterThan(88);
+    expect(startY - minY).toBeLessThan(112);
     expect(events).toContain('jump');
     expect(events).toContain('land');
     expect(hero.onGround).toBe(true);
@@ -77,11 +78,11 @@ describe('Hero movement', () => {
       hero.step(NONE, room, DT);
       minY = Math.min(minY, hero.y);
     }
-    expect(startY - minY).toBeLessThan(25);
+    expect(startY - minY).toBeLessThan(50);
   });
 
   it('still jumps a moment after walking off a ledge (coyote time)', () => {
-    const hero = new Hero(heroParams, { x: 6 * 16, y: 6 * 16 });
+    const hero = new Hero(heroParams, { x: 6 * T, y: 6 * T });
     run(hero, room, 0.05);
     // Step off into the gap at column 7, then press jump almost immediately.
     while (hero.onGround) hero.step({ ...NONE, right: true }, room, DT);
@@ -90,25 +91,25 @@ describe('Hero movement', () => {
   });
 
   it('jumps up through a plank and stands on it', () => {
-    const hero = new Hero(heroParams, { x: 4 * 16 + 8, y: 6 * 16 });
+    const hero = new Hero(heroParams, { x: 4 * T + 8, y: 6 * T });
     run(hero, room, 0.1);
     run(hero, room, 0.5, { jump: true });
     run(hero, room, 0.5);
     expect(hero.onGround).toBe(true);
-    expect(hero.bottom).toBe(4 * 16);
+    expect(hero.bottom).toBe(4 * T);
   });
 
   it('drops through a plank when Down is pressed', () => {
-    const hero = new Hero(heroParams, { x: 4 * 16 + 8, y: 4 * 16 });
+    const hero = new Hero(heroParams, { x: 4 * T + 8, y: 4 * T });
     run(hero, room, 0.1);
-    expect(hero.bottom).toBe(4 * 16);
+    expect(hero.bottom).toBe(4 * T);
     run(hero, room, 0.1, { down: true });
     run(hero, room, 0.6);
-    expect(hero.bottom).toBe(6 * 16);
+    expect(hero.bottom).toBe(6 * T);
   });
 
   it('climbs a ladder up to the next floor', () => {
-    const hero = new Hero(heroParams, { x: 10 * 16 + 8, y: 10 * 16 });
+    const hero = new Hero(heroParams, { x: 10 * T + 8, y: 10 * T });
     run(hero, room, 0.1);
     const events = run(hero, room, 0.1, { up: true });
     expect(events).toContain('climb');
@@ -116,28 +117,28 @@ describe('Hero movement', () => {
     run(hero, room, 2, { up: true });
     expect(hero.climbing).toBe(false);
     expect(hero.onGround).toBe(true);
-    expect(hero.bottom).toBe(6 * 16);
+    expect(hero.bottom).toBe(6 * T);
   });
 
   it('climbs down from the top of a ladder and lands on the floor below', () => {
-    const hero = new Hero(heroParams, { x: 10 * 16 + 8, y: 6 * 16 });
+    const hero = new Hero(heroParams, { x: 10 * T + 8, y: 6 * T });
     run(hero, room, 0.1);
-    expect(hero.bottom).toBe(6 * 16);
+    expect(hero.bottom).toBe(6 * T);
     run(hero, room, 3, { down: true });
     expect(hero.climbing).toBe(false);
-    expect(hero.bottom).toBe(10 * 16);
+    expect(hero.bottom).toBe(10 * T);
   });
 
   it('can stand on the ladder top inside a floor', () => {
-    const hero = new Hero(heroParams, { x: 10 * 16 + 8, y: 6 * 16 });
+    const hero = new Hero(heroParams, { x: 10 * T + 8, y: 6 * T });
     run(hero, room, 0.5);
     expect(hero.onGround).toBe(true);
-    expect(hero.bottom).toBe(6 * 16);
+    expect(hero.bottom).toBe(6 * T);
   });
 
   it('respawns after falling out of the level', () => {
-    const open = LevelGrid.fromAscii(['....', '....', '....']);
-    const hero = new Hero(heroParams, { x: 8, y: 16 });
+    const open = LevelGrid.fromAscii(['....', '....', '....'], T);
+    const hero = new Hero(heroParams, { x: 16, y: 32 });
     const events = run(hero, open, 2);
     expect(events).toContain('fell-out');
   });

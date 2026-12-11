@@ -1,0 +1,17 @@
+{
+  "_doc": "Heroine animations. Sheets are horizontal strips in src/assets/sprites/heroine/. To add frames from the artist: drop the PNG there and list it here; no code changes.",
+  "frameWidth": 48,
+  "frameHeight": 64,
+  "bodyCenterX": 27,
+  "sheets": {
+    "idle": "heroine_idle_48x64.png",
+    "walk": "heroine_walk_48x64_8f.png"
+  },
+  "anims": {
+    "idle": { "sheet": "idle", "frames": [0], "fps": 1 },
+    "run": { "sheet": "walk", "frames": [0, 1, 2, 3, 4, 5, 6, 7], "fps": 9, "pixelsPerCycle": 48 },
+    "jump": { "sheet": "walk", "frames": [1], "fps": 1 },
+    "fall": { "sheet": "walk", "frames": [5], "fps": 1 },
+    "climb": { "sheet": "idle", "frames": [0], "fps": 1 }
+  }
+}

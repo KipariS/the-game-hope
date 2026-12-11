@@ -1,6 +1,6 @@
 // On-screen buttons for phones and tablets. They produce the same HeroInput as the keyboard.
 import Phaser from 'phaser';
-import { GAME_HEIGHT, GAME_WIDTH } from '../../config';
+import { GAME_HEIGHT, GAME_WIDTH, UI_SCALE } from '../../config';
 import type { HeroInput } from '../../core/platformer/hero';
 
 type Button = keyof HeroInput;
@@ -15,23 +15,27 @@ export class TouchControls {
 
   constructor(scene: Phaser.Scene) {
     scene.input.addPointer(3); // several fingers at once: run + jump
-    const y = GAME_HEIGHT - 20;
-    this.button(scene, 20, y, '◀', 'left');
-    this.button(scene, 52, y, '▶', 'right');
-    this.button(scene, GAME_WIDTH - 52, y - 24, '▲', 'up');
-    this.button(scene, GAME_WIDTH - 52, y + 6, '▼', 'down');
-    this.button(scene, GAME_WIDTH - 20, y - 8, '⤒', 'jump', 15);
+    // Laid out in the old 480×270 units, then scaled.
+    const S = UI_SCALE;
+    const y = GAME_HEIGHT / S - 20;
+    const right = GAME_WIDTH / S;
+    this.button(scene, 20 * S, y * S, '◀', 'left');
+    this.button(scene, 52 * S, y * S, '▶', 'right');
+    this.button(scene, (right - 52) * S, (y - 24) * S, '▲', 'up');
+    this.button(scene, (right - 52) * S, (y + 6) * S, '▼', 'down');
+    this.button(scene, (right - 20) * S, (y - 8) * S, '⤒', 'jump', 15);
   }
 
-  private button(scene: Phaser.Scene, x: number, y: number, label: string, key: Button, r = 13): void {
+  private button(scene: Phaser.Scene, x: number, y: number, label: string, key: Button, radius = 13): void {
+    const r = radius * UI_SCALE;
     const circle = scene.add
       .circle(x, y, r, 0xe8d9b0, 0.18)
-      .setStrokeStyle(1, 0xe8d9b0, 0.5)
+      .setStrokeStyle(2, 0xe8d9b0, 0.5)
       .setScrollFactor(0)
       .setDepth(20)
       .setInteractive();
     scene.add
-      .text(x, y, label, { fontFamily: 'monospace', fontSize: '10px', color: '#e8d9b0' })
+      .text(x, y, label, { fontFamily: 'monospace', fontSize: `${Math.round(10 * UI_SCALE)}px`, color: '#e8d9b0' })
       .setOrigin(0.5)
       .setScrollFactor(0)
       .setDepth(21);
