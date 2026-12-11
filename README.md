@@ -1,7 +1,7 @@
-# the-game-hope
+# The Game: Hope (часть 1)
 
 2D пиксельная игра с видом сбоку про постапокалипсис. Сейчас это демка (MVP).
-Рабочее название: «Последняя вылазка».
+Первая часть серии. Репозиторий: `the-game-hope`.
 
 🎮 **Играть:** https://kiparis.github.io/the-game-hope/
 🔍 **Превью каждого PR:** ссылка появляется комментарием в самом PR.
@@ -24,7 +24,18 @@ src/
 
 ## Запуск на своём компьютере (необязательно)
 
-Нужен Node.js 22+.
+Нужен Node.js 22+. Код держим в `~/Developer` (не в iCloud-папке Documents).
+
+Склонировать через **GitHub Desktop**: File → Clone Repository → `KipariS/the-game-hope` → Local path: `~/Developer` → Clone.
+Или в Терминале:
+
+```bash
+mkdir -p ~/Developer && cd ~/Developer
+git clone https://github.com/KipariS/the-game-hope.git
+cd the-game-hope
+```
+
+Дальше:
 
 ```bash
 npm install      # один раз, ставит зависимости

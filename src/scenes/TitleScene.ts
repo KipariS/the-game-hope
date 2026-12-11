@@ -19,7 +19,10 @@ export class TitleScene extends Phaser.Scene {
       .text(GAME_WIDTH / 2, 42, t('game.title'), { fontFamily: FONT, fontSize: '16px', color: '#e8d9b0' })
       .setOrigin(0.5);
     this.add
-      .text(GAME_WIDTH / 2, 60, t('game.subtitle'), { fontFamily: FONT, fontSize: '8px', color: '#7f8ea3' })
+      .text(GAME_WIDTH / 2, 58, t('game.part'), { fontFamily: FONT, fontSize: '8px', color: '#c9a45c' })
+      .setOrigin(0.5);
+    this.add
+      .text(GAME_WIDTH / 2, 72, t('game.subtitle'), { fontFamily: FONT, fontSize: '8px', color: '#7f8ea3' })
       .setOrigin(0.5);
 
     const prompt = this.add
