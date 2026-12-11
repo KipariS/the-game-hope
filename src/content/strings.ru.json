@@ -7,5 +7,9 @@
   "level.hint.move": "Бег: A D или ← →",
   "level.hint.jump": "Прыжок: Пробел (или W / ↑)",
   "level.hint.ladder": "Лестница: W S или ↑ ↓",
-  "level.hint.keys": "R — заново, Esc — в меню, G — сетка столкновений"
+  "level.hint.keys": "E — осмотреть / прочитать, R — заново, Esc — в меню, G — сетка",
+  "note.prompt": "E — прочитать",
+  "note.prompt.touch": "Нажми, чтобы прочитать",
+  "note.close": "E или Esc — закрыть",
+  "note.close.touch": "Нажми, чтобы закрыть"
 }

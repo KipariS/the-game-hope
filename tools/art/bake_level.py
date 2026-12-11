@@ -1,12 +1,13 @@
 """Paints a Tiled level into seamless pixel art (style "Ржавый закат", 64 px heroine scale).
 
-Run:  python3 tools/art/bake_level.py [level-name]      (default: test-level)
+Run:  python3 tools/art/bake_level.py [level-name]      (default: start)
 Reads: src/assets/levels/<level>.json  (tile property `material` says what to paint)
 Writes src/assets/levels/<level>/:
   world.png     everything the hero stands on and walks past, level-sized, transparent sky and windows
-  sky.png       1280x720 sunset sky with the sun (does not scroll)
+  sky.png       1600x900 sunset sky with the sun (does not scroll)
   city_far.png  far skyline, tiles horizontally (scrolls slowly)
-  city_near.png near ruins with a few lit windows, tiles horizontally
+  city_near.png near ruins, tiles horizontally; only 3 lit windows (+1 far away): people still live there
+  roof          background cells with material `roof` get a gable roof with a chimney (decoration)
 
 Collisions stay on the 32 px grid, but nothing here is drawn per tile: edges are broken
 with noise, soil layers follow a smooth line, and props are painted on top.
@@ -24,8 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from palette import rgb, rgba  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-LEVEL = sys.argv[1] if len(sys.argv) > 1 else 'test-level'
-SCREEN_W, SCREEN_H = 1280, 720
+LEVEL = sys.argv[1] if len(sys.argv) > 1 else 'start'
+SCREEN_W, SCREEN_H = 1600, 900
 
 BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
 
@@ -142,7 +143,7 @@ def back_mask(x, y):
     if cell(BACK, x + jx, y) != 'backwall':
         return False
     top = back_top.get((x + jx) // T)
-    if top is not None and y < top + 40:
+    if top is not None and y < top + 40 and not cell(WORLD, x + jx, top - 1):   # open to the sky: ruined top
         jag = top + (jy_n1(x) - .5) * 26 + (jy_n2(x) - .5) * 10 + 12
         return y >= jag
     return True
@@ -185,12 +186,12 @@ if xs:
         d.polygon([(gx, gy), (gx + s * 12, gy), (gx, gy + 18)], fill=rgba('jacket_s'))
         d.line((gx + s * 2, gy + 2, gx + s * 8, gy + 2), fill=rgba('jacket_h'))
         d.line((gx + s * 1, gy + 3, gx + s * 1, gy + 10), fill=rgba('jacket_h'))
-        if i == 2:   # boards nailed across
+        if i == 1:   # boards nailed across
             d.line((wx0 - 8, wy0 + 26, wx1 + 8, wy0 + 50), fill=rgba('wood'), width=8)
             d.line((wx0 - 8, wy0 + 30, wx1 + 8, wy0 + 54), fill=rgba('wood_s'), width=2)
             d.line((wx0 - 8, wy0 + 22, wx1 + 8, wy0 + 46), fill=rgba('wood_h'), width=1)
             put(wx0 - 4, wy0 + 26, 'metal'); put(wx1 + 4, wy0 + 49, 'metal')
-        if i == 3:   # curtain rag
+        if i == 2:   # curtain rag
             for y in range(wy0, wy0 + 64):
                 for x in range(wx0, wx0 + 14 + (y - wy0) // 8):
                     put(x, y, 'scarf_s' if (x + y // 4) % 5 else 'pants_s')
@@ -208,7 +209,8 @@ if xs:
 
     # plaster patches and dust
     pn = vnoise(31, 6)
-    for (cx, cy, r) in ((bx0 + 260, 300, 22), (bx0 + 90, 560 - 120, 16)):
+    wall_top = min(back_top.values())
+    for (cx, cy, r) in ((bx0 + 260, wall_top + 70, 22), (bx0 + 120, wall_top + 260, 16), (bx1 - 130, wall_top + 230, 18)):
         for y in range(cy - r, cy + r):
             for x in range(cx - r * 2, cx + r * 2):
                 if 0 <= x < W and 0 <= y < H and back_mask(x, y) and \
@@ -426,6 +428,8 @@ for ty in range(GH):
         thick = 14 if under_earth else 22
         left_open = tx == 0 or WORLD[ty][tx - 1] not in ('concrete', 'brick')
         right_open = tx == GW - 1 or WORLD[ty][tx + 1] not in ('concrete', 'brick')
+        if under_earth or (ty + 1 < GH and WORLD[ty + 1][tx] == 'brick'):
+            left_open = right_open = False          # a slab resting on the ground or on a wall is whole
         for x in range(tx * T, tx * T + T):
             bot = y0 + thick - int(cn(x) * 4)
             lx = x - tx * T
@@ -458,7 +462,7 @@ def lit_mask(x, y):
     if cell(WORLD, x, y) != 'brick':
         return False
     tx, ty = x // T, y // T
-    if ty == 0 or WORLD[ty - 1][tx] != 'brick':     # broken top of a wall
+    if ty == 0 or WORLD[ty - 1][tx] is None:        # broken top of a wall (nothing on top of it)
         return y - ty * T >= int(sn2(x * 3) * 14 + sn1(x) * 6)
     return True
 
@@ -487,6 +491,76 @@ for tx in range(GW):
                 put(x0 + T - 15, y, 'outline'); put(x0 + T, y, 'outline')
             d.rectangle((x0 - 6, y0, x0 + T + 2, y0 + 6), fill=rgba('wood_s'), outline=rgba('outline'))
             d.line((x0 - 5, y0 + 1, x0 + T + 1, y0 + 1), fill=rgba('wood'))
+
+# ------------------------------------------------------------------ gable roof (decoration, no collision)
+roof_cells = [(tx, ty) for ty in range(GH) for tx in range(GW) if BACK[ty][tx] == 'roof']
+if roof_cells:
+    rx0 = min(c[0] for c in roof_cells) * T
+    rx1 = (max(c[0] for c in roof_cells) + 1) * T
+    ry0 = min(c[1] for c in roof_cells) * T
+    ry1 = (max(c[1] for c in roof_cells) + 1) * T          # eaves line = top of the slab under the roof
+    peak_x = (rx0 + rx1) // 2
+    BAND = 16                                              # thickness of the roof boards + shingles
+
+    def slope_y(x):
+        """Top edge of the roof at x."""
+        return ry0 + (ry1 - ry0) * abs(x - peak_x) / (peak_x - rx0)
+
+    # gable wall: dark bricks inside the triangle, with a small round attic window
+    def gable(x, y):
+        return rx0 + 40 <= x < rx1 - 40 and slope_y(x) + BAND - 2 <= y < ry1
+    brickwork(gable, rx0, ry0, rx1, ry1, DARK, 17, damage=.04)
+    wx, wy = peak_x, (ry0 + ry1) // 2 + 14
+    d.ellipse((wx - 15, wy - 15, wx + 15, wy + 15), fill=rgba('floor_s'), outline=rgba('outline'))
+    d.ellipse((wx - 11, wy - 11, wx + 11, wy + 11), fill=rgba('city'))
+    d.line((wx - 11, wy, wx + 11, wy), fill=rgba('floor_s'), width=2)
+    d.line((wx, wy - 11, wx, wy + 11), fill=rgba('floor_s'), width=2)
+    put(wx - 5, wy - 6, 'sky3'); put(wx - 6, wy - 5, 'sky3')
+
+    # chimney on the right slope, drawn before the roof so the slope covers its base
+    cx0 = peak_x + (rx1 - peak_x) // 2 - 10
+    cx1 = cx0 + 30
+    ctop = ry0 - 22
+    brickwork(lambda x, y: cx0 <= x < cx1 and ctop <= y < slope_y(x) + 6, cx0, ctop, cx1, ry1, LIT, 19)
+    d.rectangle((cx0 - 4, ctop - 6, cx1 + 3, ctop), fill=rgba('floor'), outline=rgba('outline'))
+    d.line((cx0 - 3, ctop - 5, cx1 + 2, ctop - 5), fill=rgba('floor_h'))
+    for y in range(ctop, ry1):
+        if y < slope_y(cx0):
+            put(cx0 - 1, y, 'outline')
+        if y < slope_y(cx1):
+            put(cx1, y, 'outline')
+
+    # the two slopes: dark boards, shingle teeth on top, sunset rim light, outline
+    hole = (rx0 + 110, rx0 + 170)                          # a few shingles torn off on the left slope
+    for x in range(rx0 - 6, rx1 + 6):
+        top = int(slope_y(x))
+        teeth = 2 if (x // 9) % 2 else 0
+        for y in range(top - 1, top + BAND):
+            if not (0 <= x < W and 0 <= y < H):
+                continue
+            k = y - top
+            if hole[0] <= x < hole[1] and k < BAND - 5 and x < peak_x:
+                if k > 4 and (x - hole[0]) % 14 < 4:
+                    put(x, y, 'wood_s')                    # bare rafter
+                continue
+            if k < 0:
+                col = 'outline'
+            elif k < 2:
+                col = 'brick_h' if x < peak_x else 'brick'
+            elif k == teeth + 6 or k == teeth + 11:
+                col = 'outline'
+            elif k < BAND - 4:
+                col = 'brick_s' if dith(x, y, .25) else 'wood_d'
+            elif k < BAND - 1:
+                col = 'wood_s'
+            else:
+                col = 'outline'
+            put(x, y, col)
+    for (tx0, tw) in ((rx0 + 230, 34), (rx1 - 120, 26)):    # rusty tin patches
+        for x in range(tx0, tx0 + tw):
+            top = int(slope_y(x))
+            for y in range(top + 2, top + 10):
+                put(x, y, 'rust' if y == top + 2 else 'metal_s' if dith(x, y, .5) else 'rust')
 
 # ------------------------------------------------------------------ ladders
 for tx in range(GW):
@@ -605,7 +679,7 @@ for ty in range(1, GH):
 # utility pole and a sagging wire from the ruin
 outside = [x for x in range(W) if not cell(BACK, x, SURF[x] - 4) and cell(WORLD, x, SURF[x]) == 'earth']
 if outside:
-    pole_x = outside[int(len(outside) * .55)]
+    pole_x = outside[int(len(outside) * .62)]
     base = SURF[pole_x] + 6
     top = (pole_x + 30, max(40, base - 380))
     d.line((pole_x, base, top[0], top[1]), fill=rgba('outline'), width=9)
@@ -627,7 +701,7 @@ out_dir.mkdir(exist_ok=True)
 img.save(out_dir / 'world.png', optimize=True)
 
 # ------------------------------------------------------------------ sky
-HORIZON = 600       # screen y where the sky is brightest
+HORIZON = 750       # screen y where the sky is brightest
 sky = Image.new('RGBA', (SCREEN_W, SCREEN_H))
 sp = sky.load()
 BANDS = ['city', 'sky4', 'sky3', 'sky2', 'sky1', 'sky1']
@@ -637,17 +711,22 @@ for y in range(SCREEN_H):
     for x in range(SCREEN_W):
         sp[x, y] = rgba(BANDS[i + 1] if dith(x, y, f) else BANDS[i])
 sd = ImageDraw.Draw(sky)
-sd.ellipse((900 - 52, 470 - 52, 900 + 52, 470 + 52), fill=rgba('sky1'))
-sd.ellipse((900 - 44, 470 - 44, 900 + 44, 470 + 44), fill=rgba('light'))
+SUN = (1180, 600)
+sd.ellipse((SUN[0] - 52, SUN[1] - 52, SUN[0] + 52, SUN[1] + 52), fill=rgba('sky1'))
+sd.ellipse((SUN[0] - 44, SUN[1] - 44, SUN[0] + 44, SUN[1] + 44), fill=rgba('light'))
 sky.save(out_dir / 'sky.png', optimize=True)
 
 
 # ------------------------------------------------------------------ skylines (wrap horizontally)
-def skyline(seed, width, height, base, hmin, hmax, wmin, wmax, col, cut, windows):
+def skyline(seed, width, height, base, hmin, hmax, wmin, wmax, col, cut, lit, visible_to):
+    """`lit` = how many windows glow in the whole strip (Ваня: 3-4 per screen at most, so it feels like
+    a few people still live there). Each sits on a tall building, above `visible_to` (where the ground
+    in front starts to cover the strip), spread evenly along the width."""
     im = Image.new('RGBA', (width, height), (0, 0, 0, 0))
     sd = ImageDraw.Draw(im)
     rnd = random.Random(seed)
     x = 0
+    towers = []
     while x < width:
         bw, bh = rnd.randint(wmin, wmax), rnd.randint(hmin, hmax)
         top = base - bh
@@ -666,16 +745,24 @@ def skyline(seed, width, height, base, hmin, hmax, wmin, wmax, col, cut, windows
             for ox in (0, -width):
                 sd.polygon([(bx + ox, top - 1), (bx + bw // 2 + ox, top - 1), (bx + bw // 3 + ox, top + rnd.randint(8, 20))],
                            fill=(0, 0, 0, 0))
-        if windows:
-            for wy in range(top + 8, height - 6, 12):
-                for wx in range(x + 4, x + bw - 3, 8):
-                    if rnd.random() < .05:
-                        for ox in (0, -width):
-                            sd.rectangle((wx + ox, wy, wx + 2 + ox, wy + 2), fill=rgba('sky1'))
+        towers.append((x, top, bw))
         x += bw + rnd.randint(-4, 8)
+    for i in range(lit):
+        want = width * (i + .5) / lit
+        tall = [t for t in towers if t[1] + 22 < visible_to and t[0] + t[2] < width and t[2] >= 14]
+        bx, top, bw = min(tall, key=lambda t: abs(t[0] + t[2] / 2 - want))
+        towers.remove((bx, top, bw))
+        wx = bx + rnd.randint(3, bw - 10)
+        wy = rnd.randint(top + 10, min(visible_to - 14, top + 30))
+        sd.rectangle((wx - 2, wy - 2, wx + 7, wy + 9), fill=rgba('sky3'))       # faint glow around the frame
+        sd.rectangle((wx, wy, wx + 5, wy + 7), fill=rgba('sky1'))
+        sd.rectangle((wx + 1, wy + 1, wx + 4, wy + 3), fill=rgba('light'))
+        sd.line((wx, wy + 4, wx + 5, wy + 4), fill=rgba(col))                    # window cross
+        sd.line((wx + 3, wy, wx + 3, wy + 7), fill=rgba(col))
     return im
 
 
-skyline(11, 1600, 420, 200, 70, 200, 20, 56, 'sky4', 'sky2', False).save(out_dir / 'city_far.png', optimize=True)
-skyline(12, 1600, 300, 100, 30, 140, 16, 40, 'city', 'sky3', True).save(out_dir / 'city_near.png', optimize=True)
+# Both strips are exactly one screen wide, so a screen never shows more than 3 + 1 lit windows.
+skyline(11, SCREEN_W, 420, 200, 70, 200, 20, 56, 'sky4', 'sky2', 1, 190).save(out_dir / 'city_far.png', optimize=True)
+skyline(12, SCREEN_W, 300, 100, 30, 140, 16, 40, 'city', 'sky3', 3, 74).save(out_dir / 'city_near.png', optimize=True)
 print(f'baked {LEVEL}: world {W}x{H}, {len(windows) if xs else 0} windows')

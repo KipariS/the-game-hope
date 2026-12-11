@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import heroParams from '../../content/hero.json';
-import testLevel from '../../assets/levels/test-level.json';
+import startLevel from '../../assets/levels/start.json';
 import { Hero, type HeroInput } from './hero';
 import { LevelGrid, parseTiledLevel, type TiledMap } from './level';
 
@@ -144,8 +144,8 @@ describe('Hero movement', () => {
   });
 });
 
-describe('Test level from Tiled', () => {
-  const { grid, spawn } = parseTiledLevel(testLevel as TiledMap);
+describe('Start level from Tiled', () => {
+  const { grid, spawn } = parseTiledLevel(startLevel as TiledMap);
 
   it('has a spawn point and the hero stands on ground there', () => {
     const hero = new Hero(heroParams, spawn);

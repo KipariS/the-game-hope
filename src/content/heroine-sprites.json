@@ -8,14 +8,104 @@
   "sheets": {
     "idle": "heroine_idle_48x64.png",
     "walk": "heroine_walk_48x64_12f.png",
-    "run": "heroine_run_48x64_12f.png"
+    "run": "heroine_run_48x64_12f.png",
+    "wake": "heroine_wake_48x64_7f.png"
   },
   "anims": {
-    "idle": { "sheet": "idle", "frames": [0], "fps": 1 },
-    "walk": { "sheet": "walk", "frames": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "fps": 13, "pixelsPerCycle": 48 },
-    "run": { "sheet": "run", "frames": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], "fps": 20, "pixelsPerCycle": 73 },
-    "jump": { "sheet": "run", "frames": [5], "fps": 1 },
-    "fall": { "sheet": "run", "frames": [10], "fps": 1 },
-    "climb": { "sheet": "idle", "frames": [0], "fps": 1 }
+    "idle": {
+      "sheet": "idle",
+      "frames": [
+        0
+      ],
+      "fps": 1
+    },
+    "walk": {
+      "sheet": "walk",
+      "frames": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "fps": 13,
+      "pixelsPerCycle": 48
+    },
+    "run": {
+      "sheet": "run",
+      "frames": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "fps": 20,
+      "pixelsPerCycle": 73
+    },
+    "jump": {
+      "sheet": "run",
+      "frames": [
+        5
+      ],
+      "fps": 1
+    },
+    "fall": {
+      "sheet": "run",
+      "frames": [
+        10
+      ],
+      "fps": 1
+    },
+    "climb": {
+      "sheet": "idle",
+      "frames": [
+        0
+      ],
+      "fps": 1
+    }
+  },
+  "_scenes": "One-off animations for story moments (not tied to movement). repeat: -1 = loop.",
+  "scenes": {
+    "asleep": {
+      "sheet": "wake",
+      "frames": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "fps": 1.5,
+      "repeat": -1
+    },
+    "wakeUp": {
+      "sheet": "wake",
+      "frames": [
+        2,
+        3,
+        3,
+        3,
+        3,
+        4,
+        5,
+        6
+      ],
+      "fps": 5,
+      "repeat": 0
+    }
   }
 }

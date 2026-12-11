@@ -54,7 +54,7 @@ interface TiledLayer {
   name: string;
   type: string;
   data?: number[];
-  objects?: { name: string; type?: string; x: number; y: number }[];
+  objects?: { name: string; type?: string; x: number; y: number; properties?: TiledProperty[] }[];
 }
 export interface TiledMap {
   width: number;
@@ -64,10 +64,22 @@ export interface TiledMap {
   layers: TiledLayer[];
 }
 
+/** A point from the `objects` layer: a note, the camera's first view, and so on. */
+export interface LevelObject extends Point {
+  name: string;
+  type: string;
+  /** Custom properties from Tiled, as strings. */
+  props: Record<string, string>;
+}
+
 export interface ParsedLevel {
   grid: LevelGrid;
   /** Hero spawn: x is the center, y is where the feet stand. */
   spawn: Point;
+  /** How the hero starts: the `pose` property of the spawn point (e.g. `wake`), or `stand`. */
+  spawnPose: string;
+  /** Every object of the `objects` layer, spawn included. */
+  objects: LevelObject[];
 }
 
 const KINDS: readonly TileKind[] = ['solid', 'platform', 'ladder'];
@@ -89,10 +101,17 @@ export function parseTiledLevel(map: TiledMap): ParsedLevel {
   const kinds = world.data.map((gid) => kindByGid.get(gid & GID_MASK) ?? 'empty');
   const grid = new LevelGrid(map.width, map.height, map.tilewidth, kinds);
 
-  const spawnObj = map.layers
-    .find((l) => l.name === 'objects' && l.type === 'objectgroup')
-    ?.objects?.find((o) => o.name === 'spawn' || o.type === 'spawn');
+  const objects: LevelObject[] = (map.layers.find((l) => l.name === 'objects' && l.type === 'objectgroup')?.objects ?? []).map(
+    (o) => ({
+      name: o.name,
+      type: o.type ?? '',
+      x: o.x,
+      y: o.y,
+      props: Object.fromEntries((o.properties ?? []).map((p) => [p.name, String(p.value)])),
+    }),
+  );
+  const spawnObj = objects.find((o) => o.name === 'spawn' || o.type === 'spawn');
   if (!spawnObj) throw new Error('Level has no "spawn" point in the "objects" layer');
 
-  return { grid, spawn: { x: spawnObj.x, y: spawnObj.y } };
+  return { grid, spawn: { x: spawnObj.x, y: spawnObj.y }, spawnPose: spawnObj.props.pose ?? 'stand', objects };
 }

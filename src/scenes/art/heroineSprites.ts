@@ -14,6 +14,9 @@ interface AnimDef {
 /** Animation names: the hero's states, plus `walk` (slow movement; `run` is used from `runFrom` px/s). */
 type AnimName = HeroState | 'walk';
 const anims = config.anims as Record<AnimName, AnimDef>;
+/** Story moments (waking up, ...): played on request, not picked from the hero's state. */
+export type SceneAnim = keyof typeof config.scenes;
+const sceneAnims = config.scenes as Record<SceneAnim, AnimDef & { repeat: number }>;
 const sheets = config.sheets as Record<string, string>;
 
 // Every PNG in the heroine folder, by file name -> built URL.
@@ -58,6 +61,23 @@ export function createHeroineAnims(scene: Phaser.Scene): void {
       repeat: -1,
     });
   }
+  for (const [name, def] of Object.entries(sceneAnims)) {
+    const k = `heroine-scene-${name}`;
+    if (scene.anims.exists(k)) continue;
+    scene.anims.create({
+      key: k,
+      frames: def.frames.map((frame) => ({ key: key(def.sheet), frame })),
+      frameRate: def.fps,
+      repeat: def.repeat,
+    });
+  }
+}
+
+/** Plays a story animation; `done` runs when a non-looping one ends. */
+export function playHeroineScene(sprite: Phaser.GameObjects.Sprite, name: SceneAnim, done?: () => void): void {
+  sprite.anims.timeScale = 1;
+  sprite.anims.play(`heroine-scene-${name}`);
+  if (done) sprite.once(Phaser.Animations.Events.ANIMATION_COMPLETE, done);
 }
 
 /** Plays the right animation for the hero's state and speed, with steps matched to the speed. */
