@@ -8,6 +8,7 @@ import { services } from '../services';
 import testLevel from '../assets/levels/test-level.json';
 import tilesUrl from '../assets/tilesets/placeholder.png';
 import { createHeroPlaceholder, HERO_TEXTURE } from './art/heroPlaceholder';
+import { TouchControls } from './ui/TouchControls';
 
 const FONT = 'monospace';
 /** Game rules run at a fixed 60 steps per second, whatever the screen refresh rate. */
@@ -21,6 +22,7 @@ export class LevelScene extends Phaser.Scene {
   private hero!: Hero;
   private sprite!: Phaser.GameObjects.Sprite;
   private keys!: Keys;
+  private touch?: TouchControls;
   private acc = 0;
 
   constructor() {
@@ -48,7 +50,7 @@ export class LevelScene extends Phaser.Scene {
     this.syncSprite();
 
     const cam = this.cameras.main;
-    cam.setBackgroundColor('#1c2433');
+    cam.setBackgroundColor('#6b3f26'); // dusty sunset sky
     cam.setBounds(0, 0, this.grid.pixelWidth, this.grid.pixelHeight);
     cam.startFollow(this.sprite, true, 0.15, 0.15);
     cam.setRoundPixels(true);
@@ -63,6 +65,7 @@ export class LevelScene extends Phaser.Scene {
     // Stop arrows and Space from scrolling the page around the game.
     kb.addCapture([K.LEFT, K.RIGHT, K.UP, K.DOWN, K.SPACE]);
 
+    if (TouchControls.wanted(this)) this.touch = new TouchControls(this);
     this.showHint();
     services.analytics.track('level_start', { level: 'test' });
   }
@@ -88,12 +91,13 @@ export class LevelScene extends Phaser.Scene {
 
   private readInput(): HeroInput {
     const k = this.keys;
+    const tc = this.touch?.state;
     return {
-      left: k.left.isDown || k.a.isDown,
-      right: k.right.isDown || k.d.isDown,
-      up: k.up.isDown || k.w.isDown,
-      down: k.down.isDown || k.s.isDown,
-      jump: k.space.isDown,
+      left: k.left.isDown || k.a.isDown || !!tc?.left,
+      right: k.right.isDown || k.d.isDown || !!tc?.right,
+      up: k.up.isDown || k.w.isDown || !!tc?.up,
+      down: k.down.isDown || k.s.isDown || !!tc?.down,
+      jump: k.space.isDown || !!tc?.jump,
     };
   }
 

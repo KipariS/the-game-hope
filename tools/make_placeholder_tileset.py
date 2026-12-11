@@ -44,23 +44,23 @@ p = tile(1)
 for y in range(T):
     for x in range(T):
         if y == 0:
-            c = (150, 146, 132)
+            c = (176, 150, 118)
         elif y == 1:
-            c = (112, 108, 98)
+            c = (130, 110, 90)
         else:
-            c = noise((74, 74, 78), 6)
+            c = noise((96, 84, 72), 6)
         p(x, y, c)
 for _ in range(3):
     x = rnd.randint(1, 14)
     for y in range(4, rnd.randint(7, 13)):
-        p(x, y, (50, 50, 54))
+        p(x, y, (64, 54, 46))
         x += rnd.choice((-1, 0, 1))
 
 # 2 concrete fill
 p = tile(2)
 for y in range(T):
     for x in range(T):
-        p(x, y, noise((60, 60, 66), 6))
+        p(x, y, noise((74, 62, 52), 6))
 
 # 3 plank platform (top 5 px only, rest transparent)
 p = tile(3)
@@ -77,33 +77,33 @@ for x in (2, 13):
 p = tile(4)
 for y in range(T):
     for x in (3, 12):
-        p(x, y, (150, 150, 140))
-        p(x + 1, y, (96, 96, 92))
+        p(x, y, (170, 120, 80))
+        p(x + 1, y, (110, 70, 44))
     if y % 5 == 2:
         for x in range(5, 12):
-            p(x, y, (128, 128, 120))
-            p(x, y + 1, (80, 80, 78))
+            p(x, y, (150, 100, 62))
+            p(x, y + 1, (92, 58, 36))
 
 # 5 back wall (dark, peeling paint)
 p = tile(5)
 for y in range(T):
     for x in range(T):
-        c = noise((34, 40, 46), 4)
+        c = noise((54, 40, 33), 4)
         if rnd.random() < 0.05:
-            c = (44, 52, 56)
+            c = (66, 50, 40)
         p(x, y, c)
 
 # 6 back window: wall with a dim, cracked window
 p = tile(6)
 for y in range(T):
     for x in range(T):
-        p(x, y, noise((34, 40, 46), 4))
+        p(x, y, noise((54, 40, 33), 4))
 for y in range(3, 13):
     for x in range(3, 13):
         edge = x in (3, 12) or y in (3, 12) or x == 8
-        p(x, y, (58, 52, 44) if edge else (24, 34, 52))
+        p(x, y, (58, 52, 44) if edge else (196, 112, 58))
 for i in range(5):
-    p(5 + i, 5 + i // 2, (90, 110, 130))
+    p(5 + i, 5 + i // 2, (238, 170, 96))
 
 # 7 crate
 p = tile(7)
