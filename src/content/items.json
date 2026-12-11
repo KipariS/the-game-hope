@@ -1,0 +1,7 @@
+[
+  { "id": "scrap_pipe", "name": "Ржавая труба", "category": "scrap", "maxStack": 10 },
+  { "id": "scrap_plank", "name": "Доска", "category": "scrap", "maxStack": 10 },
+  { "id": "part_wires", "name": "Провода", "category": "parts", "maxStack": 5 },
+  { "id": "part_board", "name": "Плата", "category": "parts", "maxStack": 5 },
+  { "id": "valuable_medkit", "name": "Аптечка", "category": "valuable", "maxStack": 3 }
+]
