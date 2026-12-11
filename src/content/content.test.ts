@@ -1,6 +1,8 @@
 // Guards the JSON content: a typo in items.json fails the build instead of the game.
 import { describe, expect, it } from 'vitest';
-import { items, t } from './index';
+import { items, note, noteIds, t } from './index';
+import startLevel from '../assets/levels/start.json';
+import { parseTiledLevel, type TiledMap } from '../core/platformer/level';
 
 describe('content', () => {
   it('has unique item ids', () => {
@@ -17,5 +19,19 @@ describe('content', () => {
 
   it('has a game title string', () => {
     expect(t('game.title')).not.toBe('game.title');
+  });
+
+  it('has text for every note placed in the start level', () => {
+    const level = parseTiledLevel(startLevel as TiledMap);
+    const placed = level.objects.filter((o) => o.type === 'note').map((o) => o.props.note);
+    expect(placed.length).toBeGreaterThan(0);
+    for (const id of placed) expect(noteIds).toContain(id);
+    for (const id of noteIds) expect(note(id).text.length).toBeGreaterThan(0);
+  });
+
+  it('starts the heroine waking up by the door', () => {
+    const level = parseTiledLevel(startLevel as TiledMap);
+    expect(level.spawnPose).toBe('wake');
+    expect(level.grid.kindAt(Math.floor(level.spawn.x / 32), Math.floor(level.spawn.y / 32))).toBe('solid');
   });
 });
