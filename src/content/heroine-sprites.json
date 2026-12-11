@@ -9,7 +9,8 @@
     "idle": "heroine_idle_48x64.png",
     "walk": "heroine_walk_48x64_12f.png",
     "run": "heroine_run_48x64_12f.png",
-    "wake": "heroine_wake_48x64_7f.png"
+    "wake": "heroine_wake_48x64_7f.png",
+    "crawl": "heroine_crawl_48x64_9f.png"
   },
   "anims": {
     "idle": {
@@ -77,6 +78,28 @@
         0
       ],
       "fps": 1
+    },
+    "crouch": {
+      "sheet": "crawl",
+      "frames": [
+        0
+      ],
+      "fps": 1
+    },
+    "crawl": {
+      "sheet": "crawl",
+      "frames": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "fps": 8,
+      "pixelsPerCycle": 44
     }
   },
   "_scenes": "One-off animations for story moments (not tied to movement). repeat: -1 = loop.",
@@ -107,5 +130,6 @@
       "fps": 5,
       "repeat": 0
     }
-  }
+  },
+  "_crawl": "Crouch = on all fours (fits a gap one tile high). Frame 0 of the crawl sheet is the still pose, 1-8 the slow crawl. Generator: tools/art/sprites/heroine_crawl.py."
 }

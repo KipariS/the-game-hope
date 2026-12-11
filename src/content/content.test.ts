@@ -33,5 +33,15 @@ describe('content', () => {
     const level = parseTiledLevel(startLevel as TiledMap);
     expect(level.spawnPose).toBe('wake');
     expect(level.grid.kindAt(Math.floor(level.spawn.x / 32), Math.floor(level.spawn.y / 32))).toBe('solid');
+    // outside, by the front door
+    const door = level.objects.find((o) => o.type === 'door')!;
+    expect(Math.abs(level.spawn.x - door.x)).toBeLessThan(5 * 32);
+  });
+
+  it('has a line for everything you can look at', () => {
+    const level = parseTiledLevel(startLevel as TiledMap);
+    const inspect = level.objects.filter((o) => o.type === 'inspect');
+    expect(inspect.length).toBeGreaterThan(0);
+    for (const o of inspect) expect(t(o.props.text)).not.toBe(o.props.text);
   });
 });

@@ -1,4 +1,4 @@
-// Hero movement rules: run, jump, ladders, one-way platforms. Pure TypeScript, no Phaser.
+// Hero movement rules: run, jump, crouch, ladders, one-way platforms. Pure TypeScript, no Phaser.
 import type { LevelGrid, Point } from './level';
 
 /** Movement tuning. Lives in content/hero.json so it can be tweaked without touching code. */
@@ -19,6 +19,10 @@ export interface HeroParams {
   /** Seconds a jump press is remembered before landing. */
   jumpBufferTime: number;
   climbSpeed: number;
+  /** Hitbox height while crouching (crawling): under 32 px, so she fits a gap one tile high. */
+  crouchHeight: number;
+  /** Top speed while crouching: slow, on all fours. */
+  crouchSpeed: number;
 }
 
 /** Buttons held this frame. The scene maps keys (WASD, arrows, Space) to these. */
@@ -30,8 +34,8 @@ export interface HeroInput {
   jump: boolean;
 }
 
-export type HeroState = 'idle' | 'run' | 'jump' | 'fall' | 'climb';
-export type HeroEvent = 'jump' | 'land' | 'climb' | 'fell-out';
+export type HeroState = 'idle' | 'run' | 'jump' | 'fall' | 'climb' | 'crouch' | 'crawl';
+export type HeroEvent = 'jump' | 'land' | 'climb' | 'crouch' | 'stand' | 'fell-out';
 
 const EPS = 0.001;
 const DROP_THROUGH_TIME = 0.2;
@@ -44,6 +48,8 @@ export class Hero {
   vy = 0;
   onGround = false;
   climbing = false;
+  /** Down held on the ground: low and slow. Stays on under a low ceiling until there is room to stand. */
+  crouching = false;
   facing: 1 | -1 = 1;
 
   private coyote = 0;
@@ -66,12 +72,18 @@ export class Hero {
     return this.x + this.params.width / 2;
   }
 
+  /** Current hitbox height: lower while crouching. */
+  get height(): number {
+    return this.crouching ? this.params.crouchHeight : this.params.height;
+  }
+
   get bottom(): number {
-    return this.y + this.params.height;
+    return this.y + this.height;
   }
 
   get state(): HeroState {
     if (this.climbing) return 'climb';
+    if (this.crouching) return Math.abs(this.vx) > 5 ? 'crawl' : 'crouch';
     if (this.onGround) return Math.abs(this.vx) > 5 ? 'run' : 'idle';
     return this.vy < 0 ? 'jump' : 'fall';
   }
@@ -81,6 +93,7 @@ export class Hero {
     this.y = this.spawn.y - this.params.height;
     this.vx = this.vy = 0;
     this.climbing = false;
+    this.crouching = false;
     this.onGround = false;
   }
 
@@ -107,14 +120,19 @@ export class Hero {
       const footRow = Math.floor((this.bottom + EPS) / ts);
       const grabUp = input.up && this.ladderInBody(grid, col);
       const grabDown = input.down && this.onGround && grid.isLadderTop(col, footRow);
-      if (grabUp || grabDown) {
+      if ((grabUp || grabDown) && (!this.crouching || this.canStand(grid))) {
+        this.setCrouch(false);
         this.climbing = true;
         this.onGround = false;
         this.vx = 0;
         this.x = col * ts + (ts - p.width) / 2;
         this.events.push('climb');
-      } else if (input.down && this.onGround && this.standingOnlyOnPlatform(grid)) {
+      } else if (input.down && this.onGround && !this.crouching && this.standingOnlyOnPlatform(grid)) {
         this.dropThrough = DROP_THROUGH_TIME;
+      } else if (input.down && this.onGround) {
+        this.setCrouch(true);
+      } else if (this.crouching && this.canStand(grid)) {
+        this.setCrouch(false);
       }
     }
 
@@ -133,13 +151,14 @@ export class Hero {
     const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     if (dir !== 0) this.facing = dir > 0 ? 1 : -1;
 
-    const target = dir * p.runSpeed;
+    const target = dir * (this.crouching ? p.crouchSpeed : p.runSpeed);
     const accel = dir === 0 && this.onGround ? p.friction : this.onGround ? p.groundAccel : p.airAccel;
     this.vx = approach(this.vx, target, accel * dt);
 
     this.vy = Math.min(this.vy + p.gravity * dt, p.maxFallSpeed);
 
-    if (this.jumpBuffer > 0 && this.coyote > 0) {
+    // No jumping from a crouch: under a low ceiling she could not stand up anyway.
+    if (this.jumpBuffer > 0 && this.coyote > 0 && !this.crouching) {
       this.vy = -p.jumpSpeed;
       this.jumpBuffer = 0;
       this.coyote = 0;
@@ -187,13 +206,32 @@ export class Hero {
     const footRow = Math.floor((this.bottom - EPS) / ts);
     if (dir < 0 && grid.kindAt(col, footRow) !== 'ladder' && grid.kindAt(col, footRow + 1) === 'ladder') {
       // Climbed past the top: step onto the ladder top.
-      this.y = (footRow + 1) * ts - p.height;
+      this.y = (footRow + 1) * ts - this.height;
       this.vy = 0;
       this.climbing = false;
       this.onGround = true;
       return;
     }
     if (!this.ladderInBody(grid, col)) this.climbing = false;
+  }
+
+  /** Crouch down or stand up, keeping the feet where they are. */
+  private setCrouch(on: boolean): void {
+    if (on === this.crouching) return;
+    const before = this.bottom;
+    this.crouching = on;
+    this.y = before - this.height;
+    this.events.push(on ? 'crouch' : 'stand');
+  }
+
+  /** True if there is room to stand up at full height here (no solid tile over the head). */
+  canStand(grid: LevelGrid): boolean {
+    const ts = grid.tileSize;
+    const top = this.bottom - this.params.height;
+    for (let row = Math.floor(top / ts); row <= Math.floor((this.bottom - EPS) / ts); row++)
+      for (let c = Math.floor(this.x / ts); c <= Math.floor((this.x + this.params.width - EPS) / ts); c++)
+        if (grid.kindAt(c, row) === 'solid') return false;
+    return true;
   }
 
   private ladderInBody(grid: LevelGrid, col: number): boolean {
@@ -248,7 +286,7 @@ export class Hero {
         const k = grid.kindAt(c, row);
         const ledge = oneWay && (k === 'platform' || grid.isLadderTop(c, row)) && prevBottom <= rowTop + EPS;
         if (k === 'solid' || ledge) {
-          this.y = rowTop - this.params.height;
+          this.y = rowTop - this.height;
           this.vy = 0;
           this.onGround = true;
           return;

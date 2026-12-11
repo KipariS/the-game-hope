@@ -72,6 +72,17 @@ def grid_of(name):
 
 
 WORLD, BACK = grid_of('world'), grid_of('background')
+# A house: inside its rectangle the `interior` layer replaces `world`, and that is what we paint here
+# (the cutaway you see inside). The facade on top and the rooms' decor come from tools/art/bake_house.py.
+HOUSE = next((o for o in next(lyr for lyr in level['layers'] if lyr['name'] == 'objects')['objects']
+              if o.get('type') == 'house'), None)
+if HOUSE and any(lyr['name'] == 'interior' for lyr in level['layers']):
+    INTERIOR = grid_of('interior')
+    for ty in range(GH):
+        for tx in range(GW):
+            cx, cy = tx * T + T // 2, ty * T + T // 2
+            if HOUSE['x'] <= cx < HOUSE['x'] + HOUSE['width'] and HOUSE['y'] <= cy < HOUSE['y'] + HOUSE['height']:
+                WORLD[ty][tx] = INTERIOR[ty][tx]
 
 
 def cell(g, x, y):
