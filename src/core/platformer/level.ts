@@ -8,6 +8,18 @@ export interface Point {
   y: number;
 }
 
+/** A rectangle in pixels: top-left corner and size. */
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function rectContains(r: Rect, x: number, y: number): boolean {
+  return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+}
+
 export class LevelGrid {
   constructor(
     readonly width: number,
@@ -36,6 +48,21 @@ export class LevelGrid {
     return this.kindAt(tx, ty) === 'ladder' && this.kindAt(tx, ty - 1) !== 'ladder';
   }
 
+  /**
+   * A copy of this grid where the tiles inside `area` (pixels) come from `other` instead.
+   * Used for the house: from the street you walk past the facade, inside the walls and floors count.
+   */
+  withArea(other: LevelGrid, area: Rect): LevelGrid {
+    const ts = this.tileSize;
+    const kinds: TileKind[] = [];
+    for (let y = 0; y < this.height; y++)
+      for (let x = 0; x < this.width; x++) {
+        const inside = rectContains(area, x * ts + ts / 2, y * ts + ts / 2);
+        kinds.push(inside ? other.kindAt(x, y) : this.kindAt(x, y));
+      }
+    return new LevelGrid(this.width, this.height, ts, kinds);
+  }
+
   get pixelWidth(): number {
     return this.width * this.tileSize;
   }
@@ -54,7 +81,7 @@ interface TiledLayer {
   name: string;
   type: string;
   data?: number[];
-  objects?: { name: string; type?: string; x: number; y: number; properties?: TiledProperty[] }[];
+  objects?: { name: string; type?: string; x: number; y: number; width?: number; height?: number; properties?: TiledProperty[] }[];
 }
 export interface TiledMap {
   width: number;
@@ -64,9 +91,12 @@ export interface TiledMap {
   layers: TiledLayer[];
 }
 
-/** A point from the `objects` layer: a note, the camera's first view, and so on. */
+/** A point or rectangle from the `objects` layer: a note, the camera's first view, a room, and so on. */
 export interface LevelObject extends Point {
   name: string;
+  /** 0 for points. */
+  width: number;
+  height: number;
   type: string;
   /** Custom properties from Tiled, as strings. */
   props: Record<string, string>;
@@ -80,6 +110,11 @@ export interface ParsedLevel {
   spawnPose: string;
   /** Every object of the `objects` layer, spawn included. */
   objects: LevelObject[];
+  /**
+   * The house, if the level has one: the `house` rectangle and the grid to use while inside it
+   * (the `interior` tile layer replaces `world` within the rectangle).
+   */
+  house?: { area: Rect; grid: LevelGrid };
 }
 
 const KINDS: readonly TileKind[] = ['solid', 'platform', 'ladder'];
@@ -96,10 +131,14 @@ export function parseTiledLevel(map: TiledMap): ParsedLevel {
     }
   }
 
-  const world = map.layers.find((l) => l.name === 'world' && l.type === 'tilelayer');
-  if (!world?.data) throw new Error('Level has no tile layer named "world"');
-  const kinds = world.data.map((gid) => kindByGid.get(gid & GID_MASK) ?? 'empty');
-  const grid = new LevelGrid(map.width, map.height, map.tilewidth, kinds);
+  const tileLayer = (name: string): LevelGrid | undefined => {
+    const layer = map.layers.find((l) => l.name === name && l.type === 'tilelayer');
+    if (!layer?.data) return undefined;
+    const kinds = layer.data.map((gid) => kindByGid.get(gid & GID_MASK) ?? 'empty');
+    return new LevelGrid(map.width, map.height, map.tilewidth, kinds);
+  };
+  const grid = tileLayer('world');
+  if (!grid) throw new Error('Level has no tile layer named "world"');
 
   const objects: LevelObject[] = (map.layers.find((l) => l.name === 'objects' && l.type === 'objectgroup')?.objects ?? []).map(
     (o) => ({
@@ -107,11 +146,17 @@ export function parseTiledLevel(map: TiledMap): ParsedLevel {
       type: o.type ?? '',
       x: o.x,
       y: o.y,
+      width: o.width ?? 0,
+      height: o.height ?? 0,
       props: Object.fromEntries((o.properties ?? []).map((p) => [p.name, String(p.value)])),
     }),
   );
   const spawnObj = objects.find((o) => o.name === 'spawn' || o.type === 'spawn');
   if (!spawnObj) throw new Error('Level has no "spawn" point in the "objects" layer');
 
-  return { grid, spawn: { x: spawnObj.x, y: spawnObj.y }, spawnPose: spawnObj.props.pose ?? 'stand', objects };
+  const houseObj = objects.find((o) => o.type === 'house');
+  const interior = tileLayer('interior');
+  const house = houseObj && interior ? { area: houseObj as Rect, grid: grid.withArea(interior, houseObj) } : undefined;
+
+  return { grid, spawn: { x: spawnObj.x, y: spawnObj.y }, spawnPose: spawnObj.props.pose ?? 'stand', objects, house };
 }

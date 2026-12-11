@@ -3,13 +3,16 @@ import { GAME_HEIGHT, GAME_WIDTH, UI_SCALE } from '../config';
 import { note, t } from '../content';
 import heroParams from '../content/hero.json';
 import { Hero, type HeroInput, type HeroState } from '../core/platformer/hero';
-import { parseTiledLevel, type LevelGrid, type LevelObject, type TiledMap } from '../core/platformer/level';
+import { parseTiledLevel, type LevelGrid, type LevelObject, type Rect, type TiledMap } from '../core/platformer/level';
+import { Rooms, type RoomLook } from '../core/platformer/rooms';
 import { services } from '../services';
 import startLevel from '../assets/levels/start.json';
 import worldUrl from '../assets/levels/start/world.png';
 import skyUrl from '../assets/levels/start/sky.png';
 import cityFarUrl from '../assets/levels/start/city_far.png';
 import cityNearUrl from '../assets/levels/start/city_near.png';
+import interiorUrl from '../assets/levels/start/interior.png';
+import facadeUrl from '../assets/levels/start/facade.png';
 import { createHeroineAnims, HEROINE, playHeroine, playHeroineScene, preloadHeroine } from './art/heroineSprites';
 import { TouchControls } from './ui/TouchControls';
 
@@ -27,8 +30,21 @@ type Mode = 'asleep' | 'waking' | 'play' | 'reading';
 
 /** The parallax strips are drawn so that this many px of them stay above the ground line. */
 const SKYLINE_LIFT = 32;
-/** How close (px, hitbox center to note) the heroine must be to read a note. */
-const READ_DISTANCE = 64;
+/** How close (px, hitbox center to the thing) the heroine must be to read a note / use a door / look at something. */
+const REACH = { note: 48, door: 30, inspect: 30 } as const;
+/** How dark a room is: the one she is in is open, rooms she has seen stay dim, the rest is pitch dark. */
+const COVER_ALPHA: Record<RoomLook, number> = { lit: 0, seen: 0.72, dark: 1 };
+const COVER_COLOR = 0x140c12;
+/** Draw order. The facade hides the cutaway while she is outside. */
+const DEPTH = { interior: 1, insideThings: 2, covers: 3, facade: 4, outsideThings: 4.5, hero: 5 } as const;
+
+/** Something she can use with E (or a tap on the prompt): a note, the front door, a thing to look at. */
+interface Usable {
+  obj: LevelObject;
+  kind: 'note' | 'door' | 'inspect';
+  /** Where it can be used: in the street, inside the house, or both (the door). */
+  side: 'outside' | 'inside' | 'both';
+}
 /** Seconds the heroine stays out cold before she comes to on her own. */
 const ASLEEP_FOR = 3.2;
 
@@ -38,7 +54,10 @@ const PARALLAX = [
   { key: 'city-near', url: cityNearUrl, factor: 0.35 },
 ] as const;
 
-/** The starting level: a two-storey house in the middle of the wasteland. The heroine wakes up by the door. */
+/**
+ * The starting level: a two-storey house in the middle of the wasteland. Нора wakes up on the porch by the front door.
+ * From the street the house is a facade; through the door you are inside, where rooms open as she walks in.
+ */
 export class LevelScene extends Phaser.Scene {
   private grid!: LevelGrid;
   private hero!: Hero;
@@ -52,10 +71,20 @@ export class LevelScene extends Phaser.Scene {
   private lastScrollX = 0;
   private mode: Mode = 'play';
   private asleepTime = 0;
-  private notes: { obj: LevelObject; sprite: Phaser.GameObjects.Image; glint: Phaser.GameObjects.Rectangle }[] = [];
+  private usables: Usable[] = [];
   private prompt!: Phaser.GameObjects.Text;
-  private nearNote?: LevelObject;
+  private near?: Usable;
   private panel?: Phaser.GameObjects.Container;
+  private caption?: Phaser.GameObjects.Text;
+  /** The house: from the street you see the facade; inside, rooms open up as she walks in. */
+  private house?: {
+    area: Rect;
+    grid: LevelGrid;
+    rooms: Rooms;
+    facade: Phaser.GameObjects.Image;
+    covers: Map<string, Phaser.GameObjects.Rectangle>;
+  };
+  private inside = false;
 
   constructor() {
     super('Level');
@@ -65,6 +94,8 @@ export class LevelScene extends Phaser.Scene {
     this.load.image('level-world', worldUrl);
     this.load.image('level-sky', skyUrl);
     for (const l of PARALLAX) this.load.image(l.key, l.url);
+    this.load.image('level-interior', interiorUrl);
+    this.load.image('level-facade', facadeUrl);
     preloadHeroine(this);
   }
 
@@ -74,8 +105,10 @@ export class LevelScene extends Phaser.Scene {
     this.hero = new Hero(heroParams, level.spawn);
     this.mode = level.spawnPose === 'wake' ? 'asleep' : 'play';
     this.asleepTime = 0;
-    this.notes = [];
+    this.usables = [];
     this.panel = undefined;
+    this.caption = undefined;
+    this.inside = false;
 
     // Back to front: sky, far city, near city, the painted level (collisions are an invisible grid).
     this.add.image(0, 0, 'level-sky').setOrigin(0).setScrollFactor(0);
@@ -85,10 +118,11 @@ export class LevelScene extends Phaser.Scene {
       return { sprite, factor: l.factor };
     });
     this.add.image(0, 0, 'level-world').setOrigin(0);
+    this.addHouse(level);
 
-    this.addNotes(level.objects);
+    this.addUsables(level.objects);
     createHeroineAnims(this);
-    this.sprite = this.add.sprite(0, 0, HEROINE.texture, 0).setOrigin(0.5, 1).setDepth(5);
+    this.sprite = this.add.sprite(0, 0, HEROINE.texture, 0).setOrigin(0.5, 1).setDepth(DEPTH.hero);
     this.syncSprite();
     this.addAsh();
     this.prompt = this.add
@@ -97,7 +131,7 @@ export class LevelScene extends Phaser.Scene {
       .setDepth(9)
       .setVisible(false)
       .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => this.openNote());
+      .on('pointerdown', () => this.use());
 
     const cam = this.cameras.main;
     cam.setBackgroundColor('#3a1c2c');
@@ -143,8 +177,27 @@ export class LevelScene extends Phaser.Scene {
     });
   }
 
-  /** Notes lie on the floor as small sheets of paper with a quiet glint. */
-  private addNotes(objects: LevelObject[]): void {
+  /**
+   * The house: its painted rooms (inside), the facade over them (outside) and a dark cover on every room.
+   * A room's cover lifts when she walks in; rooms she has seen stay dim, the rest stays dark.
+   */
+  private addHouse(level: ReturnType<typeof parseTiledLevel>): void {
+    this.house = undefined;
+    if (!level.house) return;
+    const { area, grid } = level.house;
+    this.add.image(area.x, area.y, 'level-interior').setOrigin(0).setDepth(DEPTH.interior);
+    const list = level.objects
+      .filter((o) => o.type === 'room')
+      .map((o) => ({ id: o.name, label: o.props.label ?? o.name, x: o.x, y: o.y, width: o.width, height: o.height }));
+    const covers = new Map(
+      list.map((r) => [r.id, this.add.rectangle(r.x, r.y, r.width, r.height, COVER_COLOR).setOrigin(0).setDepth(DEPTH.covers)]),
+    );
+    const facade = this.add.image(area.x, area.y, 'level-facade').setOrigin(0).setDepth(DEPTH.facade);
+    this.house = { area, grid, rooms: new Rooms(list), facade, covers };
+  }
+
+  /** Notes lie on the floor as small sheets of paper with a quiet glint; the door and things to look at are invisible spots. */
+  private addUsables(objects: LevelObject[]): void {
     if (!this.textures.exists('note')) {
       // 20×7: a folded sheet lying on the floor, seen from the side. Colours from the palette.
       const g = this.make.graphics({}, false);
@@ -155,31 +208,129 @@ export class LevelScene extends Phaser.Scene {
       g.generateTexture('note', 20, 7);
       g.destroy();
     }
-    for (const obj of objects.filter((o) => o.type === 'note')) {
-      const sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), 'note').setOrigin(0.5, 1).setDepth(4);
-      const glint = this.add.rectangle(sprite.x + 5, sprite.y - 6, 2, 2, 0xffe2a0).setDepth(4).setAlpha(0);
+    for (const obj of objects) {
+      if (obj.type !== 'note' && obj.type !== 'door' && obj.type !== 'inspect') continue;
+      const side = obj.type === 'door' ? 'both' : obj.props.side === 'inside' ? 'inside' : 'outside';
+      this.usables.push({ obj, kind: obj.type, side });
+      if (obj.type !== 'note') continue;
+      const depth = side === 'inside' ? DEPTH.insideThings : DEPTH.outsideThings;
+      const sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), 'note').setOrigin(0.5, 1).setDepth(depth);
+      const glint = this.add.rectangle(sprite.x + 5, sprite.y - 6, 2, 2, 0xffe2a0).setDepth(depth).setAlpha(0);
       this.tweens.add({ targets: glint, alpha: 0.9, duration: 500, yoyo: true, hold: 200, repeatDelay: 2600, repeat: -1 });
-      this.notes.push({ obj, sprite, glint });
     }
   }
 
-  private updateNotePrompt(): void {
+  private updatePrompt(): void {
     const hero = this.hero;
-    const near = this.mode === 'play'
-      ? this.notes.find((n) => Math.abs(n.obj.x - hero.centerX) < READ_DISTANCE && Math.abs(n.obj.y - hero.bottom) < 24)
-      : undefined;
-    this.nearNote = near?.obj;
-    this.prompt.setVisible(!!near);
-    if (near) {
-      this.prompt.setText(t(this.touch ? 'note.prompt.touch' : 'note.prompt'));
-      this.prompt.setPosition(near.sprite.x, near.sprite.y - 84);
+    let best: Usable | undefined;
+    let bestDist = Infinity;
+    if (this.mode === 'play') {
+      for (const u of this.usables) {
+        if (u.side !== 'both' && (u.side === 'inside') !== this.inside) continue;
+        const dist = Math.abs(u.obj.x - hero.centerX);
+        if (dist < REACH[u.kind] && Math.abs(u.obj.y - hero.bottom) < 24 && dist < bestDist) {
+          best = u;
+          bestDist = dist;
+        }
+      }
     }
+    this.near = best;
+    this.prompt.setVisible(!!best);
+    if (!best) return;
+    const touch = this.touch ? '.touch' : '';
+    const key = best.kind === 'door' ? (this.inside ? 'door.exit' : 'door.enter') : best.kind === 'note' ? 'note.prompt' : 'inspect.prompt';
+    this.prompt.setText(t(key + touch));
+    this.prompt.setPosition(Math.round(best.obj.x), Math.round(best.obj.y - 84));
+  }
+
+  /** E or a tap on the prompt: read, go through the door, or look at the thing. */
+  private use(): void {
+    const u = this.near;
+    if (this.mode !== 'play' || !u) return;
+    if (u.kind === 'note') this.openNote(u.obj);
+    else if (u.kind === 'door') this.setInside(!this.inside);
+    else this.say(t(u.obj.props.text ?? ''));
+  }
+
+  /** Walk in through the front door or out to the street: the facade fades, the right collisions switch on. */
+  private setInside(inside: boolean, instant = false): void {
+    const house = this.house;
+    if (!house || inside === this.inside) return;
+    this.inside = inside;
+    this.hero.vx = 0;
+    this.tweens.killTweensOf(house.facade);
+    if (instant) house.facade.setAlpha(inside ? 0 : 1);
+    else this.tweens.add({ targets: house.facade, alpha: inside ? 0 : 1, duration: 350, ease: 'Sine.easeInOut' });
+    if (!inside) house.rooms.leave();
+    this.updateRooms(instant);
+    services.analytics.track(inside ? 'house_enter' : 'house_exit', { level: 'start' });
+  }
+
+  /** Lifts the cover of the room she is in; the room she left gets dim. Shows the room's name when she walks in. */
+  private updateRooms(instant = false): void {
+    const house = this.house;
+    if (!house) return;
+    const entered = this.inside ? house.rooms.update(this.hero.centerX, this.hero.bottom - 8) : undefined;
+    if (!entered && !instant && this.inside) return;
+    for (const [id, cover] of house.covers) {
+      const alpha = COVER_ALPHA[house.rooms.look(id)];
+      if (cover.alpha === alpha) continue;
+      this.tweens.killTweensOf(cover);
+      if (instant) cover.setAlpha(alpha);
+      else this.tweens.add({ targets: cover, alpha, duration: 300, ease: 'Sine.easeOut' });
+    }
+    if (entered) {
+      this.showRoomName(entered.label);
+      services.analytics.track('room_enter', { room: entered.id });
+    }
+  }
+
+  private showRoomName(label: string): void {
+    const text = this.add
+      .text(GAME_WIDTH / 2, 52 * UI_SCALE, label, { fontFamily: FONT, fontSize: `${Math.round(8 * UI_SCALE)}px`, color: '#e8d9b0' })
+      .setOrigin(0.5, 0)
+      .setScrollFactor(0)
+      .setDepth(10)
+      .setAlpha(0);
+    this.tweens.add({ targets: text, alpha: 0.9, duration: 300, yoyo: true, hold: 1200, onComplete: () => text.destroy() });
+  }
+
+  /** A short line over her head (what she sees or thinks), fades on its own. */
+  private say(line: string): void {
+    this.caption?.destroy();
+    const caption = (this.caption = this.add
+      .text(0, 0, line, {
+        fontFamily: FONT,
+        fontSize: `${Math.round(6.5 * UI_SCALE)}px`,
+        color: '#e8d9b0',
+        align: 'center',
+        backgroundColor: '#0b0d12cc',
+        padding: { x: 10, y: 6 },
+        wordWrap: { width: 170 * UI_SCALE },
+      })
+      .setOrigin(0.5, 1)
+      .setDepth(9));
+    this.placeCaption();
+    this.tweens.add({
+      targets: caption,
+      alpha: 0,
+      delay: 2500 + line.length * 45,
+      duration: 600,
+      onComplete: () => {
+        caption.destroy();
+        if (this.caption === caption) this.caption = undefined;
+      },
+    });
+  }
+
+  private placeCaption(): void {
+    this.caption?.setPosition(Math.round(this.hero.centerX), Math.round(this.hero.bottom - this.hero.params.height - 16));
   }
 
   /** A sheet of paper over the screen with the note's text. E, Esc or a tap closes it. */
-  private openNote(): void {
-    if (this.mode !== 'play' || !this.nearNote) return;
-    const id = this.nearNote.props.note ?? '';
+  private openNote(obj: LevelObject): void {
+    if (this.mode !== 'play') return;
+    const id = obj.props.note ?? '';
     const def = note(id);
     this.mode = 'reading';
     this.prompt.setVisible(false);
@@ -221,8 +372,11 @@ export class LevelScene extends Phaser.Scene {
     }
     if (Phaser.Input.Keyboard.JustDown(k.g)) this.toggleGrid();
     if (this.mode === 'play') {
-      if (Phaser.Input.Keyboard.JustDown(k.r)) this.hero.respawn();
-      if (Phaser.Input.Keyboard.JustDown(k.e)) this.openNote();
+      if (Phaser.Input.Keyboard.JustDown(k.r)) {
+        this.hero.respawn();
+        this.setInside(false, true);
+      }
+      if (Phaser.Input.Keyboard.JustDown(k.e)) this.use();
     }
     if (this.mode === 'asleep') {
       this.asleepTime += deltaMs / 1000;
@@ -232,18 +386,29 @@ export class LevelScene extends Phaser.Scene {
     const input = this.mode === 'play' ? this.readInput() : { left: false, right: false, up: false, down: false, jump: false };
     // Cap the catch-up so a background tab does not fast-forward the hero.
     this.acc = Math.min(this.acc + deltaMs / 1000, 0.1);
+    const grid = this.activeGrid;
     while (this.acc >= STEP) {
-      for (const ev of this.hero.step(input, this.grid, STEP)) {
-        if (ev === 'fell-out') services.analytics.track('hero_fell_out', { level: 'start' });
+      for (const ev of this.hero.step(input, grid, STEP)) {
+        if (ev === 'fell-out') {
+          services.analytics.track('hero_fell_out', { level: 'start' });
+          this.setInside(false, true);
+        }
       }
       this.acc -= STEP;
     }
     this.syncSprite();
-    this.updateNotePrompt();
+    this.updateRooms();
+    this.updatePrompt();
+    this.placeCaption();
     const scrollX = this.cameras.main.scrollX;
     for (const l of this.layers) l.sprite.tilePositionX = Math.round(scrollX * l.factor);
     this.moveAsh(deltaMs / 1000, scrollX - this.lastScrollX);
     this.lastScrollX = scrollX;
+  }
+
+  /** Collisions in force: inside the house its walls and floors count, in the street you walk past the facade. */
+  private get activeGrid(): LevelGrid {
+    return this.inside && this.house ? this.house.grid : this.grid;
   }
 
   private readInput(): HeroInput {
@@ -292,15 +457,18 @@ export class LevelScene extends Phaser.Scene {
   /** G shows the invisible collision grid: handy when editing a level in Tiled. */
   private toggleGrid(): void {
     if (this.gridOverlay) {
-      this.gridOverlay.setVisible(!this.gridOverlay.visible);
+      this.gridOverlay.destroy();
+      this.gridOverlay = undefined;
       return;
     }
+    // Shows the grid in force now (street or house); press G again after going through the door to refresh.
+    const grid = this.activeGrid;
     const g = (this.gridOverlay = this.add.graphics().setDepth(8));
     const colors = { solid: 0x62978a, platform: 0xf6c66b, ladder: 0xffe2a0, empty: 0 } as const;
-    const ts = this.grid.tileSize;
-    for (let y = 0; y < this.grid.height; y++)
-      for (let x = 0; x < this.grid.width; x++) {
-        const kind = this.grid.kindAt(x, y);
+    const ts = grid.tileSize;
+    for (let y = 0; y < grid.height; y++)
+      for (let x = 0; x < grid.width; x++) {
+        const kind = grid.kindAt(x, y);
         if (kind === 'empty') continue;
         g.fillStyle(colors[kind], 0.3).fillRect(x * ts, y * ts, ts, ts);
         g.lineStyle(1, colors[kind], 0.8).strokeRect(x * ts + 0.5, y * ts + 0.5, ts - 1, ts - 1);

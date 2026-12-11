@@ -145,11 +145,13 @@ describe('Hero movement', () => {
 });
 
 describe('Start level from Tiled', () => {
-  const { grid, spawn } = parseTiledLevel(startLevel as TiledMap);
+  const level = parseTiledLevel(startLevel as TiledMap);
+  const { spawn } = level;
+  const grid = level.house!.grid; // inside the house: ladders and shelves
 
   it('has a spawn point and the hero stands on ground there', () => {
     const hero = new Hero(heroParams, spawn);
-    run(hero, grid, 1);
+    run(hero, level.grid, 1);
     expect(hero.onGround).toBe(true);
     expect(hero.bottom).toBe(spawn.y);
   });
@@ -164,5 +166,104 @@ describe('Start level from Tiled', () => {
       }
     expect(ladders).toBeGreaterThan(0);
     expect(planks).toBeGreaterThan(0);
+  });
+});
+
+describe('Crouching', () => {
+  // A tunnel one tile high at columns 6-9 (row 3 is solid above a free row 4).
+  const tunnel = LevelGrid.fromAscii([
+    '##############', // 0
+    '#............#', // 1
+    '#............#', // 2
+    '#.....####...#', // 3
+    '#............#', // 4
+    '##############', // 5
+  ], T);
+  const start = { x: 2 * T + 16, y: 5 * T };
+
+  it('is slow and low while down is held, and stands up again', () => {
+    const hero = new Hero(heroParams, start);
+    run(hero, tunnel, 0.3);
+    run(hero, tunnel, 0.5, { down: true, right: true });
+    expect(hero.crouching).toBe(true);
+    expect(hero.height).toBe(heroParams.crouchHeight);
+    expect(hero.state).toBe('crawl');
+    expect(Math.abs(hero.vx)).toBeLessThanOrEqual(heroParams.crouchSpeed);
+    expect(hero.bottom).toBe(5 * T);
+    run(hero, tunnel, 0.1);
+    expect(hero.crouching).toBe(false);
+    expect(hero.bottom).toBe(5 * T);
+  });
+
+  it('cannot walk into a one-tile gap standing, but crawls through it', () => {
+    const standing = new Hero(heroParams, start);
+    run(standing, tunnel, 2, { right: true });
+    expect(standing.x + heroParams.width).toBeLessThanOrEqual(6 * T);
+
+    const crawling = new Hero(heroParams, start);
+    run(crawling, tunnel, 0.2);
+    run(crawling, tunnel, 6, { down: true, right: true });
+    expect(crawling.x).toBeGreaterThan(10 * T);
+  });
+
+  it('stays down under a low ceiling even when down is released', () => {
+    const hero = new Hero(heroParams, start);
+    run(hero, tunnel, 0.2);
+    run(hero, tunnel, 3.4, { down: true, right: true });
+    expect(hero.centerX).toBeGreaterThan(6 * T);
+    expect(hero.centerX).toBeLessThan(10 * T);
+    run(hero, tunnel, 0.3, { jump: true });
+    expect(hero.crouching).toBe(true);
+    expect(hero.onGround).toBe(true);
+    run(hero, tunnel, 3, { right: true });
+    expect(hero.crouching).toBe(false);
+    expect(hero.x).toBeGreaterThan(10 * T);
+  });
+
+  it('still climbs down a ladder and drops through planks with down', () => {
+    const hero = new Hero(heroParams, upstairs);
+    run(hero, room, 0.5);
+    run(hero, room, 0.6, { left: true });
+    run(hero, room, 0.1);
+    hero.x = 10 * T + (T - heroParams.width) / 2;
+    run(hero, room, 0.1, { down: true });
+    expect(hero.climbing).toBe(true);
+    expect(hero.crouching).toBe(false);
+  });
+});
+
+describe('Start level from Tiled: the house', () => {
+  const level = parseTiledLevel(startLevel as TiledMap);
+  const house = level.house!;
+
+  it('lets you walk past the facade outside, but not inside', () => {
+    expect(house).toBeDefined();
+    const y = level.spawn.y - T; // just above the ground floor
+    const leftWall = Math.floor(house.area.x / T);
+    expect(level.grid.kindAt(leftWall, Math.floor(y / T))).toBe('empty');
+    expect(house.grid.kindAt(leftWall, Math.floor(y / T))).toBe('solid');
+  });
+
+  it('has room to crawl under the bed in the kids\' room, and not to stand', () => {
+    const drawing = level.objects.find((o) => o.props.note === 'drawing')!;
+    const hero = new Hero(heroParams, drawing);
+    hero.crouching = true;
+    hero.y = drawing.y - heroParams.crouchHeight;
+    expect(hero.canStand(house.grid)).toBe(false);
+    run(hero, house.grid, 4, { down: true, right: true });
+    expect(hero.centerX).toBeGreaterThan(drawing.x + 3 * T);
+    run(hero, house.grid, 0.2);
+    expect(hero.crouching).toBe(false);
+  });
+
+  it('has the front door on the ground floor, free inside and outside', () => {
+    const door = level.objects.find((o) => o.type === 'door')!;
+    for (const grid of [level.grid, house.grid]) {
+      const hero = new Hero(heroParams, door);
+      run(hero, grid, 0.5);
+      expect(hero.onGround).toBe(true);
+      expect(hero.bottom).toBe(door.y);
+      expect(hero.canStand(grid)).toBe(true);
+    }
   });
 });

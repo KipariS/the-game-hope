@@ -11,5 +11,7 @@
   "jumpCutFactor": 0.45,
   "coyoteTime": 0.08,
   "jumpBufferTime": 0.1,
-  "climbSpeed": 120
+  "climbSpeed": 120,
+  "crouchHeight": 28,
+  "crouchSpeed": 60
 }
