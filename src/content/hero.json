@@ -1,0 +1,15 @@
+{
+  "width": 10,
+  "height": 30,
+  "runSpeed": 100,
+  "groundAccel": 1000,
+  "airAccel": 700,
+  "friction": 1200,
+  "gravity": 900,
+  "maxFallSpeed": 360,
+  "jumpSpeed": 300,
+  "jumpCutFactor": 0.45,
+  "coyoteTime": 0.08,
+  "jumpBufferTime": 0.1,
+  "climbSpeed": 70
+}

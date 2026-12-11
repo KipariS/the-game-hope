@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from './config';
 import { BootScene } from './scenes/BootScene';
+import { LevelScene } from './scenes/LevelScene';
 import { TitleScene } from './scenes/TitleScene';
 
 new Phaser.Game({
@@ -11,5 +12,5 @@ new Phaser.Game({
   pixelArt: true,
   backgroundColor: '#0b0d12',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  scene: [BootScene, TitleScene],
+  scene: [BootScene, TitleScene, LevelScene],
 });

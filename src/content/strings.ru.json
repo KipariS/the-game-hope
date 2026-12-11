@@ -3,6 +3,9 @@
   "game.part": "Часть 1",
   "game.subtitle": "...кто-нибудь слышит?",
   "title.pressAnyKey": "Нажми любую клавишу",
-  "title.started": "Скоро здесь будет игра",
-  "build.label": "сборка"
+  "build.label": "сборка",
+  "level.hint.move": "Бег: A D или ← →",
+  "level.hint.jump": "Прыжок: Пробел (или W / ↑)",
+  "level.hint.ladder": "Лестница: W S или ↑ ↓",
+  "level.hint.keys": "R — заново, Esc — в меню"
 }
