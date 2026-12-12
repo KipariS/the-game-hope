@@ -267,3 +267,49 @@ describe('Start level from Tiled: the house', () => {
     }
   });
 });
+
+describe('Start level: the pipe, the key and the basement', () => {
+  const level = parseTiledLevel(startLevel as TiledMap);
+  const house = level.house!;
+  const key = level.objects.find((o) => o.type === 'pickup' && o.props.item === 'basement_key')!;
+  const hatch = level.objects.find((o) => o.type === 'hatch')!;
+  const hatchTile = { tx: Math.floor(hatch.x / T), ty: Math.floor(hatch.y / T) };
+  const locked = house.grid.withTiles([{ ...hatchTile, kind: 'solid' }]);
+
+  it('hides the key at the far end of a pipe you can only crawl into', () => {
+    expect(key.props.side).toBe('outside');
+    const start = { x: key.x - 9 * T, y: key.y };
+    const standing = new Hero(heroParams, start);
+    run(standing, level.grid, 4, { right: true });
+    expect(Math.abs(standing.centerX - key.x)).toBeGreaterThan(30);
+    const crawling = new Hero(heroParams, start);
+    run(crawling, level.grid, 0.3);
+    run(crawling, level.grid, 10, { down: true, right: true });
+    expect(crawling.bottom).toBe(key.y);
+    expect(Math.abs(crawling.centerX - key.x)).toBeLessThan(30);
+  });
+
+  it('keeps the hatch shut until it is unlocked, then the ladder leads down to the basement', () => {
+    expect(hatch.props.key).toBe(key.props.item);
+    const shut = new Hero(heroParams, hatch);
+    run(shut, locked, 0.3);
+    run(shut, locked, 2, { down: true });
+    expect(shut.bottom).toBe(hatch.y);
+
+    const hero = new Hero(heroParams, hatch);
+    run(hero, house.grid, 0.3);
+    expect(hero.bottom).toBe(hatch.y); // the ladder top holds her like a floor
+    run(hero, house.grid, 4, { down: true });
+    const basement = house.basement!;
+    expect(hero.bottom).toBe(basement.y + basement.height - T);
+    run(hero, house.grid, 5, { up: true });
+    expect(hero.bottom).toBe(hatch.y);
+  });
+
+  it('puts the basement stove right under the fireplace', () => {
+    const fireplace = level.objects.find((o) => o.name === 'fireplace')!;
+    const stove = level.objects.find((o) => o.name === 'stove')!;
+    expect(stove.x).toBe(fireplace.x);
+    expect(stove.y).toBeGreaterThan(fireplace.y);
+  });
+});

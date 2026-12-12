@@ -31,12 +31,12 @@ describe('Rooms', () => {
     expect(r.current).toBeUndefined();
   });
 
-  it('start level: six rooms on two floors, inside the house', () => {
+  it('start level: six rooms on two floors inside the house, two in the basement under it', () => {
     const level = parseTiledLevel(startLevel as TiledMap);
     const list = level.objects.filter((o) => o.type === 'room');
-    expect(list.map((o) => o.name).sort()).toEqual(['bedroom', 'hall', 'kids', 'kitchen', 'landing', 'living']);
-    const h = level.house!.area;
+    expect(list.map((o) => o.name).sort()).toEqual(['bedroom', 'boiler', 'cellar', 'hall', 'kids', 'kitchen', 'landing', 'living']);
     for (const o of list) {
+      const h = ['boiler', 'cellar'].includes(o.name) ? level.house!.basement! : level.house!.area;
       expect(o.props.label).toBeTruthy();
       expect(o.x).toBeGreaterThanOrEqual(h.x);
       expect(o.x + o.width).toBeLessThanOrEqual(h.x + h.width);
