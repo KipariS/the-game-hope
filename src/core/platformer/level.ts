@@ -63,6 +63,13 @@ export class LevelGrid {
     return new LevelGrid(this.width, this.height, ts, kinds);
   }
 
+  /** A copy of this grid with some tiles changed (tile coordinates). Used for doors and hatches that open. */
+  withTiles(changes: readonly { tx: number; ty: number; kind: TileKind }[]): LevelGrid {
+    const kinds = this.kinds.slice();
+    for (const c of changes) if (c.tx >= 0 && c.tx < this.width && c.ty >= 0 && c.ty < this.height) kinds[c.ty * this.width + c.tx] = c.kind;
+    return new LevelGrid(this.width, this.height, this.tileSize, kinds);
+  }
+
   get pixelWidth(): number {
     return this.width * this.tileSize;
   }
@@ -112,9 +119,9 @@ export interface ParsedLevel {
   objects: LevelObject[];
   /**
    * The house, if the level has one: the `house` rectangle and the grid to use while inside it
-   * (the `interior` tile layer replaces `world` within the rectangle).
+   * (the `interior` tile layer replaces `world` within the rectangle, and within the `basement` rectangle if there is one).
    */
-  house?: { area: Rect; grid: LevelGrid };
+  house?: { area: Rect; grid: LevelGrid; basement?: Rect };
 }
 
 const KINDS: readonly TileKind[] = ['solid', 'platform', 'ladder'];
@@ -156,7 +163,14 @@ export function parseTiledLevel(map: TiledMap): ParsedLevel {
 
   const houseObj = objects.find((o) => o.type === 'house');
   const interior = tileLayer('interior');
-  const house = houseObj && interior ? { area: houseObj as Rect, grid: grid.withArea(interior, houseObj) } : undefined;
+  const basementObj = objects.find((o) => o.type === 'basement');
+  let house: ParsedLevel['house'];
+  if (houseObj && interior) {
+    const inside = grid.withArea(interior, houseObj);
+    house = basementObj
+      ? { area: houseObj, grid: inside.withArea(interior, basementObj), basement: basementObj }
+      : { area: houseObj, grid: inside };
+  }
 
   return { grid, spawn: { x: spawnObj.x, y: spawnObj.y }, spawnPose: spawnObj.props.pose ?? 'stand', objects, house };
 }

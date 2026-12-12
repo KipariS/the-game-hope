@@ -3,7 +3,7 @@ import { GAME_HEIGHT, GAME_WIDTH, UI_SCALE } from '../config';
 import { note, t } from '../content';
 import heroParams from '../content/hero.json';
 import { Hero, type HeroInput, type HeroState } from '../core/platformer/hero';
-import { parseTiledLevel, type LevelGrid, type LevelObject, type Rect, type TiledMap } from '../core/platformer/level';
+import { parseTiledLevel, rectContains, type LevelGrid, type LevelObject, type Rect, type TiledMap } from '../core/platformer/level';
 import { Rooms, type RoomLook } from '../core/platformer/rooms';
 import { services } from '../services';
 import startLevel from '../assets/levels/start.json';
@@ -13,6 +13,9 @@ import cityFarUrl from '../assets/levels/start/city_far.png';
 import cityNearUrl from '../assets/levels/start/city_near.png';
 import interiorUrl from '../assets/levels/start/interior.png';
 import facadeUrl from '../assets/levels/start/facade.png';
+import basementUrl from '../assets/levels/start/basement.png';
+import hatchUrl from '../assets/levels/start/hatch.png';
+import { createSparkleTextures, parseGlint, Sparkle } from './art/sparkle';
 import { createHeroineAnims, HEROINE, playHeroine, playHeroineScene, preloadHeroine } from './art/heroineSprites';
 import { TouchControls } from './ui/TouchControls';
 
@@ -31,20 +34,32 @@ type Mode = 'asleep' | 'waking' | 'play' | 'reading';
 /** The parallax strips are drawn so that this many px of them stay above the ground line. */
 const SKYLINE_LIFT = 32;
 /** How close (px, hitbox center to the thing) the heroine must be to read a note / use a door / look at something. */
-const REACH = { note: 48, door: 30, inspect: 30 } as const;
+const REACH = { note: 48, door: 30, inspect: 30, pickup: 30, hatch: 30 } as const;
 /** How dark a room is: the one she is in is open, rooms she has seen stay dim, the rest is pitch dark. */
 const COVER_ALPHA: Record<RoomLook, number> = { lit: 0, seen: 0.72, dark: 1 };
 const COVER_COLOR = 0x140c12;
 /** Draw order. The facade hides the cutaway while she is outside. */
 const DEPTH = { interior: 1, insideThings: 2, covers: 3, facade: 4, outsideThings: 4.5, hero: 5 } as const;
 
-/** Something she can use with E (or a tap on the prompt): a note, the front door, a thing to look at. */
+/**
+ * Something she can use with E (or a tap on the prompt): a note, the front door, a thing to look at,
+ * a thing to pick up (the key), the locked hatch to the basement.
+ */
 interface Usable {
   obj: LevelObject;
-  kind: 'note' | 'door' | 'inspect';
+  kind: UsableKind;
   /** Where it can be used: in the street, inside the house, or both (the door). */
   side: 'outside' | 'inside' | 'both';
+  /** Down in the basement: seen only once the hatch is open. */
+  inBasement: boolean;
+  /** The little glint that says "you can press E here". It stops once she has used the thing. */
+  sparkle?: Sparkle;
+  used: boolean;
+  /** The thing lying in the world (a note, the key), if it is drawn. */
+  sprite?: Phaser.GameObjects.Image;
 }
+type UsableKind = 'note' | 'door' | 'inspect' | 'pickup' | 'hatch';
+const USABLE_KINDS: readonly string[] = ['note', 'door', 'inspect', 'pickup', 'hatch'];
 /** Seconds the heroine stays out cold before she comes to on her own. */
 const ASLEEP_FOR = 3.2;
 
@@ -83,8 +98,17 @@ export class LevelScene extends Phaser.Scene {
     rooms: Rooms;
     facade: Phaser.GameObjects.Image;
     covers: Map<string, Phaser.GameObjects.Rectangle>;
+    /** The basement under the house: shown inside once the hatch is open. */
+    basement?: { area: Rect; image: Phaser.GameObjects.Image; covers: Phaser.GameObjects.Rectangle[] };
+    /** Collisions inside with the hatch shut (a solid floor tile over the ladder down). */
+    lockedGrid: LevelGrid;
   };
   private inside = false;
+  private hatchOpen = false;
+  private hatchLid?: Phaser.GameObjects.Image;
+  /** What she carries: item ids (for now only the basement key). */
+  private items = new Set<string>();
+  private itemIcons = new Map<string, Phaser.GameObjects.Image>();
 
   constructor() {
     super('Level');
@@ -96,6 +120,8 @@ export class LevelScene extends Phaser.Scene {
     for (const l of PARALLAX) this.load.image(l.key, l.url);
     this.load.image('level-interior', interiorUrl);
     this.load.image('level-facade', facadeUrl);
+    this.load.image('level-basement', basementUrl);
+    this.load.image('hatch-lid', hatchUrl);
     preloadHeroine(this);
   }
 
@@ -109,6 +135,9 @@ export class LevelScene extends Phaser.Scene {
     this.panel = undefined;
     this.caption = undefined;
     this.inside = false;
+    this.hatchOpen = false;
+    this.items = new Set();
+    this.itemIcons = new Map();
 
     // Back to front: sky, far city, near city, the painted level (collisions are an invisible grid).
     this.add.image(0, 0, 'level-sky').setOrigin(0).setScrollFactor(0);
@@ -193,11 +222,62 @@ export class LevelScene extends Phaser.Scene {
       list.map((r) => [r.id, this.add.rectangle(r.x, r.y, r.width, r.height, COVER_COLOR).setOrigin(0).setDepth(DEPTH.covers)]),
     );
     const facade = this.add.image(area.x, area.y, 'level-facade').setOrigin(0).setDepth(DEPTH.facade);
-    this.house = { area, grid, rooms: new Rooms(list), facade, covers };
+    // The hatch: shut, its floor tile is solid; open, the ladder under it leads down to the basement.
+    const hatch = level.objects.find((o) => o.type === 'hatch');
+    const ts = grid.tileSize;
+    const lockedGrid = hatch ? grid.withTiles([{ tx: Math.floor(hatch.x / ts), ty: Math.floor(hatch.y / ts), kind: 'solid' }]) : grid;
+    this.hatchLid = hatch
+      ? this.add.image(Math.round(hatch.x), Math.round(hatch.y) + 5, 'hatch-lid').setOrigin(0.5, 1).setDepth(DEPTH.insideThings).setVisible(false)
+      : undefined;
+    let basement: NonNullable<LevelScene['house']>['basement'];
+    if (level.house.basement) {
+      const b = level.house.basement;
+      const image = this.add.image(b.x, b.y, 'level-basement').setOrigin(0).setDepth(DEPTH.interior).setVisible(false);
+      const below = list.filter((r) => rectContains(b, r.x + 1, r.y + 1)).map((r) => covers.get(r.id)!.setVisible(false));
+      basement = { area: b, image, covers: below };
+    }
+    this.house = { area, grid, rooms: new Rooms(list), facade, covers, basement, lockedGrid };
   }
 
-  /** Notes lie on the floor as small sheets of paper with a quiet glint; the door and things to look at are invisible spots. */
+  /** The basement is seen from inside the house once the hatch is open; from the street it is just earth. */
+  private showBasement(instant = false): void {
+    const b = this.house?.basement;
+    if (!b) return;
+    const shown = this.inside && this.hatchOpen;
+    if (shown === b.image.visible && !instant) return;
+    const parts: Phaser.GameObjects.GameObject[] = [b.image, ...b.covers];
+    this.tweens.killTweensOf(parts);
+    if (shown) {
+      b.image.setVisible(true).setAlpha(instant ? 1 : 0);
+      if (!instant) this.tweens.add({ targets: b.image, alpha: 1, duration: 500 });
+      // the rooms down there fade in as dark (or dim, if she has been there), like the rooms upstairs
+      const house = this.house!;
+      for (const [id, cover] of house.covers) {
+        if (!b.covers.includes(cover)) continue;
+        const alpha = COVER_ALPHA[house.rooms.look(id)];
+        cover.setVisible(true).setAlpha(instant ? alpha : 0);
+        if (!instant) this.tweens.add({ targets: cover, alpha, duration: 500 });
+      }
+    } else if (instant) {
+      for (const p of [b.image, ...b.covers]) p.setVisible(false);
+    } else {
+      this.tweens.add({
+        targets: parts,
+        alpha: 0,
+        duration: 350,
+        onComplete: () => {
+          for (const p of [b.image, ...b.covers]) p.setVisible(false);
+        },
+      });
+    }
+  }
+
+  /**
+   * Notes lie on the floor as small sheets of paper; the key lies at the far end of the pipe; the door and
+   * things to look at are spots on the painted level. Each gets a small sparkle right where it is (see `glint` in the map).
+   */
   private addUsables(objects: LevelObject[]): void {
+    createSparkleTextures(this);
     if (!this.textures.exists('note')) {
       // 20×7: a folded sheet lying on the floor, seen from the side. Colours from the palette.
       const g = this.make.graphics({}, false);
@@ -206,17 +286,43 @@ export class LevelScene extends Phaser.Scene {
       g.fillStyle(0xb9a582).fillRect(1, 5, 18, 1).fillRect(10, 2, 1, 3);
       g.fillStyle(0x6e5850).fillRect(4, 3, 4, 1).fillRect(12, 2, 4, 1);
       g.generateTexture('note', 20, 7);
+      g.clear();
+      // 14×6: a small brass key with a bit of blue tape on the bow
+      g.fillStyle(0x24161a).fillRect(0, 0, 6, 6).fillRect(5, 2, 9, 3).fillRect(10, 4, 2, 2).fillRect(12, 4, 2, 2);
+      g.fillStyle(0xd9a25e).fillRect(1, 1, 4, 4).fillRect(5, 3, 8, 1).fillRect(10, 4, 1, 1).fillRect(12, 4, 1, 1);
+      g.fillStyle(0x24161a).fillRect(2, 2, 2, 2);
+      g.fillStyle(0x5b6f8c).fillRect(1, 1, 1, 4);
+      g.fillStyle(0xffe2a0).fillRect(6, 3, 2, 1);
+      g.generateTexture('key', 14, 6);
       g.destroy();
     }
+    const basement = this.house?.basement?.area;
+    let i = 0;
     for (const obj of objects) {
-      if (obj.type !== 'note' && obj.type !== 'door' && obj.type !== 'inspect') continue;
-      const side = obj.type === 'door' ? 'both' : obj.props.side === 'inside' ? 'inside' : 'outside';
-      this.usables.push({ obj, kind: obj.type, side });
-      if (obj.type !== 'note') continue;
-      const depth = side === 'inside' ? DEPTH.insideThings : DEPTH.outsideThings;
-      const sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), 'note').setOrigin(0.5, 1).setDepth(depth);
-      const glint = this.add.rectangle(sprite.x + 5, sprite.y - 6, 2, 2, 0xffe2a0).setDepth(depth).setAlpha(0);
-      this.tweens.add({ targets: glint, alpha: 0.9, duration: 500, yoyo: true, hold: 200, repeatDelay: 2600, repeat: -1 });
+      if (!USABLE_KINDS.includes(obj.type)) continue;
+      const kind = obj.type as UsableKind;
+      const side = kind === 'door' ? 'both' : obj.props.side === 'inside' ? 'inside' : 'outside';
+      const depth = side === 'outside' ? DEPTH.outsideThings : DEPTH.insideThings;
+      const u: Usable = { obj, kind, side, used: false, inBasement: !!basement && rectContains(basement, obj.x, obj.y - 1) };
+      if (kind === 'note') u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), 'note').setOrigin(0.5, 1).setDepth(depth);
+      if (kind === 'pickup') u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), 'key').setOrigin(0.5, 1).setDepth(depth);
+      // the sparkle: on the thing itself; notes and the key glint on their top, the door on its knob
+      const fallback = kind === 'note' ? 'wall:5,-6' : kind === 'pickup' ? 'wall:-3,-4' : undefined;
+      const glint = parseGlint(obj.props.glint ?? fallback, 'floor');
+      // the street side of the door glints at depth over the facade
+      const sparkleDepth = kind === 'door' ? DEPTH.outsideThings : depth;
+      u.sparkle = new Sparkle(this, glint.on, obj.x + glint.dx, obj.y + glint.dy, sparkleDepth, (i++ * 0.37) % 1);
+      this.usables.push(u);
+    }
+  }
+
+  /** Sparkles blink where she can do something she has not done yet, in the part of the world she can see. */
+  private updateSparkles(dt: number): void {
+    const basementShown = !!this.house?.basement?.image.visible;
+    for (const u of this.usables) {
+      if (!u.sparkle) continue;
+      const sideOk = u.side === 'both' || (u.side === 'inside') === this.inside;
+      u.sparkle.update(dt, !u.used && sideOk && (!u.inBasement || basementShown) && this.mode !== 'asleep');
     }
   }
 
@@ -227,6 +333,7 @@ export class LevelScene extends Phaser.Scene {
     if (this.mode === 'play') {
       for (const u of this.usables) {
         if (u.side !== 'both' && (u.side === 'inside') !== this.inside) continue;
+        if ((u.kind === 'pickup' || u.kind === 'hatch') && u.used) continue; // taken / already open
         const dist = Math.abs(u.obj.x - hero.centerX);
         if (dist < REACH[u.kind] && Math.abs(u.obj.y - hero.bottom) < 24 && dist < bestDist) {
           best = u;
@@ -238,7 +345,12 @@ export class LevelScene extends Phaser.Scene {
     this.prompt.setVisible(!!best);
     if (!best) return;
     const touch = this.touch ? '.touch' : '';
-    const key = best.kind === 'door' ? (this.inside ? 'door.exit' : 'door.enter') : best.kind === 'note' ? 'note.prompt' : 'inspect.prompt';
+    const key =
+      best.kind === 'door' ? (this.inside ? 'door.exit' : 'door.enter')
+      : best.kind === 'note' ? 'note.prompt'
+      : best.kind === 'pickup' ? 'pickup.prompt'
+      : best.kind === 'hatch' && this.items.has(best.obj.props.key ?? '') ? 'hatch.prompt'
+      : 'inspect.prompt';
     this.prompt.setText(t(key + touch));
     this.prompt.setPosition(Math.round(best.obj.x), Math.round(best.obj.y - 84));
   }
@@ -247,9 +359,57 @@ export class LevelScene extends Phaser.Scene {
   private use(): void {
     const u = this.near;
     if (this.mode !== 'play' || !u) return;
+    u.used = true; // its sparkle stops: she has seen it
     if (u.kind === 'note') this.openNote(u.obj);
     else if (u.kind === 'door') this.setInside(!this.inside);
+    else if (u.kind === 'pickup') this.pickUp(u);
+    else if (u.kind === 'hatch') this.tryHatch(u);
     else this.say(t(u.obj.props.text ?? ''));
+  }
+
+  /** Takes the thing: it flies up to her and its icon appears in the corner of the screen. */
+  private pickUp(u: Usable): void {
+    const item = u.obj.props.item ?? u.obj.name;
+    this.items.add(item);
+    const sprite = u.sprite;
+    if (sprite) {
+      this.tweens.add({ targets: sprite, y: sprite.y - 30, alpha: 0, duration: 400, ease: 'Sine.easeOut', onComplete: () => sprite.destroy() });
+    }
+    u.sparkle?.destroy();
+    u.sparkle = undefined;
+    const icon = this.add
+      .image(24 * UI_SCALE, 24 * UI_SCALE, 'key')
+      .setScale(UI_SCALE * 1.5)
+      .setScrollFactor(0)
+      .setDepth(10)
+      .setAlpha(0);
+    this.tweens.add({ targets: icon, alpha: 1, duration: 300 });
+    this.itemIcons.set(item, icon);
+    this.say(t(u.obj.props.text ?? ''));
+    services.analytics.track('item_pickup', { item });
+  }
+
+  /** The hatch: without the key it is just locked; with it, the padlock comes off and the ladder down opens. */
+  private tryHatch(u: Usable): void {
+    const key = u.obj.props.key ?? '';
+    if (this.hatchOpen) return;
+    if (!this.items.has(key)) {
+      u.used = false; // still worth a look later: keep the sparkle
+      this.say(t(u.obj.props.text ?? ''));
+      return;
+    }
+    this.items.delete(key);
+    const icon = this.itemIcons.get(key);
+    if (icon) this.tweens.add({ targets: icon, alpha: 0, duration: 400, onComplete: () => icon.destroy() });
+    this.itemIcons.delete(key);
+    this.hatchOpen = true;
+    u.sparkle?.destroy();
+    u.sparkle = undefined;
+    const lid = this.hatchLid;
+    if (lid) this.tweens.add({ targets: lid, alpha: 0, y: lid.y - 6, duration: 350, onComplete: () => lid.setVisible(false) });
+    this.showBasement();
+    this.say(t('hatch.opened'));
+    services.analytics.track('hatch_open', { level: 'start' });
   }
 
   /** Walk in through the front door or out to the street: the facade fades, the right collisions switch on. */
@@ -263,6 +423,8 @@ export class LevelScene extends Phaser.Scene {
     else this.tweens.add({ targets: house.facade, alpha: inside ? 0 : 1, duration: 350, ease: 'Sine.easeInOut' });
     if (!inside) house.rooms.leave();
     this.updateRooms(instant);
+    this.hatchLid?.setVisible(inside && !this.hatchOpen).setAlpha(1);
+    this.showBasement(instant);
     services.analytics.track(inside ? 'house_enter' : 'house_exit', { level: 'start' });
   }
 
@@ -399,6 +561,7 @@ export class LevelScene extends Phaser.Scene {
     this.syncSprite();
     this.updateRooms();
     this.updatePrompt();
+    this.updateSparkles(deltaMs / 1000);
     this.placeCaption();
     const scrollX = this.cameras.main.scrollX;
     for (const l of this.layers) l.sprite.tilePositionX = Math.round(scrollX * l.factor);
@@ -408,7 +571,8 @@ export class LevelScene extends Phaser.Scene {
 
   /** Collisions in force: inside the house its walls and floors count, in the street you walk past the facade. */
   private get activeGrid(): LevelGrid {
-    return this.inside && this.house ? this.house.grid : this.grid;
+    if (!this.inside || !this.house) return this.grid;
+    return this.hatchOpen ? this.house.grid : this.house.lockedGrid;
   }
 
   private readInput(): HeroInput {
