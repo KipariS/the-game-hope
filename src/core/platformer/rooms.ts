@@ -37,6 +37,16 @@ export class Rooms {
     this.currentId = undefined;
   }
 
+  /** Rooms she has been in, for the save. */
+  get visitedIds(): string[] {
+    return [...this.visited];
+  }
+
+  /** Loading a save: these rooms count as seen. Unknown ids are ignored. */
+  markVisited(ids: readonly string[]): void {
+    for (const id of ids) if (this.list.some((r) => r.id === id)) this.visited.add(id);
+  }
+
   look(id: string): RoomLook {
     if (id === this.currentId) return 'lit';
     return this.visited.has(id) ? 'seen' : 'dark';

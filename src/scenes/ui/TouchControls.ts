@@ -2,14 +2,17 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, UI_SCALE } from '../../config';
 import type { HeroInput } from '../../core/platformer/hero';
+import { services } from '../../services';
 
 type Button = keyof HeroInput;
 
-/** Shown only on touch screens (or with ?touch=1 in the address bar, for testing on a computer). */
+/** "Экранные кнопки" in the settings; on "авто" shown only on touch screens (or with ?touch=1 in the address bar, for testing on a computer). */
 export class TouchControls {
   readonly state: HeroInput = { left: false, right: false, up: false, down: false, jump: false };
 
   static wanted(scene: Phaser.Scene): boolean {
+    const setting = services.settings.get().touchButtons;
+    if (setting !== 'auto') return setting === 'on';
     return scene.sys.game.device.input.touch || new URLSearchParams(location.search).has('touch');
   }
 
