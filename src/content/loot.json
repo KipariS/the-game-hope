@@ -4,33 +4,234 @@
     "slots": 6,
     "searchTime": 1.0,
     "always": [
-      { "item": "scrap_plank", "count": [2, 3] },
-      { "item": "valuable_matches", "count": 1 }
+      {
+        "item": "scrap_plank",
+        "count": [
+          2,
+          3
+        ]
+      },
+      {
+        "item": "valuable_matches",
+        "count": 1
+      }
     ],
-    "rolls": [1, 2],
+    "rolls": [
+      1,
+      2
+    ],
     "pool": [
-      { "item": "scrap_cloth", "count": [1, 2], "weight": 4 },
-      { "item": "scrap_nails", "count": [3, 6], "weight": 3 },
-      { "item": "valuable_can", "count": 1, "weight": 2 },
-      { "item": "valuable_bandage", "count": 1, "weight": 1 }
+      {
+        "item": "scrap_cloth",
+        "count": [
+          1,
+          2
+        ],
+        "weight": 4
+      },
+      {
+        "item": "scrap_nails",
+        "count": [
+          3,
+          6
+        ],
+        "weight": 3
+      },
+      {
+        "item": "valuable_can",
+        "count": 1,
+        "weight": 2
+      },
+      {
+        "item": "valuable_bandage",
+        "count": 1,
+        "weight": 1
+      }
     ]
   },
   "street_crate": {
     "slots": 6,
     "searchTime": 1.6,
     "always": [
-      { "item": "scrap_pipe", "count": 1 }
+      {
+        "item": "scrap_pipe",
+        "count": 1
+      }
     ],
-    "rolls": [2, 4],
+    "rolls": [
+      2,
+      4
+    ],
     "pool": [
-      { "item": "scrap_nails", "count": [2, 5], "weight": 4 },
-      { "item": "scrap_tape", "count": 1, "weight": 3 },
-      { "item": "part_wires", "count": [1, 2], "weight": 4 },
-      { "item": "part_board", "count": 1, "weight": 2 },
-      { "item": "part_battery", "count": [1, 2], "weight": 2 },
-      { "item": "part_tube", "count": 1, "weight": 1 },
-      { "item": "valuable_bandage", "count": 1, "weight": 2 },
-      { "item": "valuable_medkit", "count": 1, "weight": 1 }
+      {
+        "item": "scrap_nails",
+        "count": [
+          2,
+          5
+        ],
+        "weight": 4
+      },
+      {
+        "item": "scrap_tape",
+        "count": 1,
+        "weight": 3
+      },
+      {
+        "item": "part_wires",
+        "count": [
+          1,
+          2
+        ],
+        "weight": 4
+      },
+      {
+        "item": "part_board",
+        "count": 1,
+        "weight": 2
+      },
+      {
+        "item": "part_battery",
+        "count": [
+          1,
+          2
+        ],
+        "weight": 2
+      },
+      {
+        "item": "part_tube",
+        "count": 1,
+        "weight": 1
+      },
+      {
+        "item": "valuable_bandage",
+        "count": 1,
+        "weight": 2
+      },
+      {
+        "item": "valuable_medkit",
+        "count": 1,
+        "weight": 1
+      }
+    ]
+  },
+  "yard_junk": {
+    "slots": 6,
+    "searchTime": 1.8,
+    "always": [
+      {
+        "item": "scrap_cloth",
+        "count": [
+          1,
+          2
+        ]
+      }
+    ],
+    "rolls": [
+      2,
+      3
+    ],
+    "pool": [
+      {
+        "item": "scrap_plank",
+        "count": [
+          1,
+          2
+        ],
+        "weight": 4
+      },
+      {
+        "item": "scrap_nails",
+        "count": [
+          2,
+          6
+        ],
+        "weight": 4
+      },
+      {
+        "item": "scrap_tape",
+        "count": 1,
+        "weight": 2
+      },
+      {
+        "item": "part_wires",
+        "count": 1,
+        "weight": 2
+      },
+      {
+        "item": "valuable_can",
+        "count": 1,
+        "weight": 1
+      },
+      {
+        "item": "part_battery",
+        "count": 1,
+        "weight": 1
+      }
+    ]
+  },
+  "yard_bin": {
+    "slots": 4,
+    "searchTime": 1.2,
+    "always": [],
+    "rolls": [
+      1,
+      2
+    ],
+    "pool": [
+      {
+        "item": "valuable_can",
+        "count": 1,
+        "weight": 3
+      },
+      {
+        "item": "scrap_cloth",
+        "count": 1,
+        "weight": 3
+      },
+      {
+        "item": "part_board",
+        "count": 1,
+        "weight": 1
+      },
+      {
+        "item": "scrap_tape",
+        "count": 1,
+        "weight": 2
+      }
+    ]
+  },
+  "yard_barrel": {
+    "slots": 4,
+    "searchTime": 1.4,
+    "always": [
+      {
+        "item": "scrap_pipe",
+        "count": 1
+      }
+    ],
+    "rolls": [
+      0,
+      1
+    ],
+    "pool": [
+      {
+        "item": "part_wires",
+        "count": 1,
+        "weight": 2
+      },
+      {
+        "item": "scrap_nails",
+        "count": [
+          1,
+          3
+        ],
+        "weight": 3
+      },
+      {
+        "item": "part_tube",
+        "count": 1,
+        "weight": 1
+      }
     ]
   }
 }

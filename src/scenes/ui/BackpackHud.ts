@@ -1,109 +1,120 @@
-// The backpack in the top-left corner (slots used, a click opens the backpack) and the "+2 Доска" lines under it.
+// The backpack in the top-left corner (a framed plate with slots used; a click opens the backpack)
+// and the item cards under it: "+2 Доска" with the item's icon, sliding in when she finds something.
 import Phaser from 'phaser';
 import { itemDef } from '../../content';
 import type { Inventory } from '../../core/inventory';
 import { iconFrame, ITEMS_TEXTURE } from './InventoryPanel';
+import { drawFrame, P, UI, UI_FONT } from './pixelUi';
 
-const FONT = 'monospace';
-const X = 28;
+const X = 24;
 const Y = 24;
 const DEPTH = 12;
+const CARD_GAP = 6;
+const PAD = 4 * P;
 
 export class BackpackHud {
+  private readonly plate: Phaser.GameObjects.Container;
   private readonly icon: Phaser.GameObjects.Image;
   private readonly label: Phaser.GameObjects.Text;
-  private readonly toasts: Phaser.GameObjects.Container[] = [];
+  private readonly cards: Phaser.GameObjects.Container[] = [];
+  private shown = true;
+  private readonly plateH: number;
 
-  constructor(private readonly scene: Phaser.Scene, private readonly bag: Inventory, onOpen: () => void, hint: string) {
-    this.icon = scene.add
-      .image(X, Y, ITEMS_TEXTURE, iconFrame('backpack'))
-      .setOrigin(0)
-      .setScale(4)
-      .setScrollFactor(0)
-      .setDepth(DEPTH)
-      .setAlpha(0.85)
-      .setInteractive({ useHandCursor: true });
-    this.icon.on('pointerdown', onOpen);
-    this.icon.on('pointerover', () => this.shown && this.icon.setAlpha(1));
-    this.icon.on('pointerout', () => this.shown && this.icon.setAlpha(0.85));
-    this.label = scene.add
-      .text(X + 70, Y + 32, '', { fontFamily: FONT, fontSize: '22px', color: '#e8d9b0', stroke: '#0b0d12', strokeThickness: 5 })
-      .setOrigin(0, 0.5)
-      .setScrollFactor(0)
-      .setDepth(DEPTH);
-    if (hint) {
-      const h = (this.hint = scene.add
-        .text(X + 70, Y + 56, hint, { fontFamily: FONT, fontSize: '16px', color: '#a19a88', stroke: '#0b0d12', strokeThickness: 4 })
-        .setOrigin(0, 0.5)
-        .setScrollFactor(0)
-        .setDepth(DEPTH));
-      scene.tweens.add({ targets: h, alpha: 0, delay: 12000, duration: 1500 });
-    }
+  constructor(private readonly scene: Phaser.Scene, private readonly bag: Inventory, onOpen: () => void) {
+    const g = scene.add.graphics();
+    this.icon = scene.add.image(PAD + 2, PAD + 2, ITEMS_TEXTURE, iconFrame('backpack')).setOrigin(0).setScale(3);
+    this.label = scene.add.text(0, 0, '', { fontFamily: UI_FONT, fontSize: '16px', color: UI.text });
+    const w = PAD * 2 + 48 + 3 * P + 5 * 16;
+    this.plateH = PAD * 2 + 48 + 4;
+    drawFrame(g, 0, 0, w, this.plateH, { accent: 'item', fillAlpha: 0.85 });
+    this.label.setPosition(PAD + 48 + 3 * P + 2, this.plateH / 2 - 8 + 1);
+    const hit = scene.add.zone(0, 0, w, this.plateH).setOrigin(0).setInteractive({ useHandCursor: true });
+    hit.on('pointerdown', onOpen);
+    hit.on('pointerover', () => this.shown && this.plate.setAlpha(1));
+    hit.on('pointerout', () => this.shown && this.plate.setAlpha(0.92));
+    this.plate = scene.add.container(X, Y, [g, this.icon, this.label, hit]).setScrollFactor(0).setDepth(DEPTH).setAlpha(0.92);
     this.refresh();
   }
 
-  private hint?: Phaser.GameObjects.Text;
-  private shown = true;
-  /** Called when the backpack appears (the scene clears the controls hint out of its way). */
-  onShow?: () => void;
-
   hide(): void {
     this.shown = false;
-    for (const o of [this.icon, this.label, this.hint]) o?.setAlpha(0);
+    this.plate.setAlpha(0);
   }
 
   show(): void {
     if (this.shown) return;
     this.shown = true;
-    this.onShow?.();
-    this.scene.tweens.add({ targets: [this.icon, this.label], alpha: 0.85, duration: 400 });
-    if (this.hint?.active) {
-      this.hint.setAlpha(1);
-      this.scene.tweens.add({ targets: this.hint, alpha: 0, delay: 8000, duration: 1500 });
-    }
+    this.plate.setY(Y - 10);
+    this.scene.tweens.add({ targets: this.plate, alpha: 0.92, y: Y, duration: 400, ease: 'Back.easeOut' });
   }
 
   refresh(): void {
     this.label.setText(`${this.bag.usedSlots}/${this.bag.size}`);
-    this.label.setColor(this.bag.freeSlots === 0 ? '#ec8a4a' : '#e8d9b0');
+    this.label.setColor(this.bag.freeSlots === 0 ? '#ec8a4a' : UI.text);
   }
 
-  /** A short line under the backpack: icon + "+2 Доска". Lines stack and fade. */
+  /** A card under the backpack: the item's icon in a slot, "+2" and its name. Cards stack, slide in and fade. */
   toast(itemId: string, count: number): void {
     this.show();
+    const scene = this.scene;
     const def = itemDef(itemId);
-    const icon = this.scene.add.image(0, 0, ITEMS_TEXTURE, iconFrame(itemId)).setScale(2.5).setOrigin(0, 0.5);
-    const text = this.scene.add
-      .text(46, 0, `+${count}  ${def.name}`, {
-        fontFamily: FONT,
-        fontSize: '22px',
-        color: def.rarity === 'rare' ? '#f6c66b' : '#e8d9b0',
-        stroke: '#0b0d12',
-        strokeThickness: 5,
-      })
-      .setOrigin(0, 0.5);
-    const row = this.scene.add.container(X, 0, [icon, text]).setScrollFactor(0).setDepth(DEPTH).setAlpha(0);
-    this.toasts.unshift(row);
+    const rare = def.rarity === 'rare';
+    const accent = rare ? 'rare' : def.category === 'quest' ? 'look' : 'item';
+    const plus = scene.add.text(0, 0, `+${count}`, { fontFamily: UI_FONT, fontSize: '16px', color: UI.gold });
+    const name = scene.add.text(0, 0, def.name, { fontFamily: UI_FONT, fontSize: '16px', color: rare ? UI.gold : UI.text });
+    const slot = 12 * P;
+    const w = Math.ceil((PAD * 2 + slot + 3 * P + plus.width + 2 * P + name.width) / P) * P;
+    const h = PAD * 2 + slot;
+    const g = scene.add.graphics();
+    drawFrame(g, 0, 0, w, h, { accent, rivets: false, fillAlpha: 0.9 });
+    // the slot: a sunken square, the icon in it
+    g.fillStyle(UI.outline, 1).fillRect(PAD, PAD, slot, slot);
+    g.fillStyle(0x2a1a1e, 1).fillRect(PAD + P, PAD + P, slot - 2 * P, slot - 2 * P);
+    g.fillStyle(UI.band, 1).fillRect(PAD + P, PAD + slot - 2 * P, slot - 2 * P, P);
+    const icon = scene.add.image(PAD + slot / 2, PAD + slot / 2, ITEMS_TEXTURE, iconFrame(itemId)).setScale(2);
+    plus.setPosition(PAD + slot + 3 * P, h / 2 - 8 + 1);
+    name.setPosition(plus.x + plus.width + 2 * P, h / 2 - 8 + 1);
+    const parts: Phaser.GameObjects.GameObject[] = [g, icon, plus, name];
+    if (rare) {
+      // a little twinkle in the corner of the slot
+      const star = scene.add.graphics();
+      star.fillStyle(0xffe2a0, 1).fillRect(0, -P, P, 3 * P).fillRect(-P, 0, 3 * P, P);
+      star.setPosition(PAD + slot - 2 * P, PAD + 2 * P);
+      scene.tweens.add({ targets: star, alpha: 0.2, duration: 380, yoyo: true, repeat: 6 });
+      parts.push(star);
+    }
+    const card = scene.add.container(-w, 0, parts).setScrollFactor(0).setDepth(DEPTH).setAlpha(0);
+    card.setData('h', h);
+    this.cards.unshift(card);
     this.layout();
-    this.scene.tweens.add({ targets: row, alpha: 1, x: X + 6, duration: 200, yoyo: false });
-    this.scene.tweens.add({
-      targets: row,
+    scene.tweens.add({ targets: card, x: X, alpha: 1, duration: 320, ease: 'Back.easeOut' });
+    scene.tweens.add({ targets: icon, scale: 2.6, duration: 120, delay: 200, yoyo: true });
+    scene.tweens.add({
+      targets: card,
       alpha: 0,
-      delay: 2800,
-      duration: 600,
+      x: X - 16,
+      delay: 3000,
+      duration: 450,
+      ease: 'Sine.easeIn',
       onComplete: () => {
-        row.destroy();
-        const i = this.toasts.indexOf(row);
-        if (i >= 0) this.toasts.splice(i, 1);
+        card.destroy();
+        const i = this.cards.indexOf(card);
+        if (i >= 0) this.cards.splice(i, 1);
+        this.layout();
       },
     });
     // the backpack gives a little hop
-    this.scene.tweens.add({ targets: this.icon, y: Y - 6, duration: 90, yoyo: true, ease: 'Sine.easeOut' });
+    scene.tweens.add({ targets: this.plate, y: Y - 6, duration: 90, yoyo: true, ease: 'Sine.easeOut' });
     this.refresh();
   }
 
   private layout(): void {
-    this.toasts.forEach((row, i) => row.setY(Y + 112 + i * 44));
-    while (this.toasts.length > 6) this.toasts.pop()!.destroy();
+    while (this.cards.length > 5) this.cards.pop()!.destroy();
+    let y = Y + this.plateH + 10;
+    for (const card of this.cards) {
+      if (card.y === 0) card.setY(y);
+      else this.scene.tweens.add({ targets: card, y, duration: 160, ease: 'Sine.easeOut' });
+      y += (card.getData('h') as number) + CARD_GAP;
+    }
   }
 }
