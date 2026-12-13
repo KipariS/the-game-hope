@@ -62,7 +62,7 @@ def fill(g, x0, x1, y0, y1, ch):
 
 # ---- ground: wasteland to the left and right of the house, a little uneven ----
 surface = {x: GROUND_TOP for x in range(W)}
-for x0, x1, s in ((6, 13, 20), (14, 16, 21), (22, 29, 21), (36, 41, 23), (42, 43, 25), (44, 46, 23),
+for x0, x1, s in ((6, 13, 20), (14, 16, 21), (22, 29, 21), (32, 34, 23), (35, 36, 25), (37, 38, 23),
                   (90, 95, 21), (96, 99, 20), (106, 110, 23), (111, 112, 25), (113, 114, 23),
                   (122, 128, 21), (129, 133, 20)):
     for x in range(x0, x1 + 1):
@@ -109,8 +109,8 @@ fill(back, HX - 1, HX2 + 1, ROOF - 4, ROOF - 1, 'R')
 # ---- wasteland props ----
 fill(world, 30, 32, 18, 18, '-')                        # old scaffold
 fill(world, 102, 104, 18, 18, '-')
-fill(world, 48, 49, GROUND_TOP - 1, GROUND_TOP - 1, 'r')  # rubble heaps
-world[GROUND_TOP - 2][49] = 'r'
+fill(world, 27, 28, 20, 20, 'r')                        # rubble heaps
+world[19][28] = 'r'
 fill(world, 118, 119, 21, 21, 'r')
 # an old concrete pipe lying on the ground: the top wall collides, inside is one tile high, so you crawl through.
 # Its far end runs into the mound and is clogged with earth: the key lies there.
@@ -172,6 +172,23 @@ CRATES = [
     ('street_crate', (mid(24), 21 * T), 'street_crate', 'army', 'outside', 'wall:-14,-25'),
 ]
 
+# ---- the yard: left of the house, behind a picket fence with a gate (painted by tools/art/bake_yard.py) ----
+# Flat ground from YARD0 to the house wall. Three things to search (Ваня: "раскидать предметы в мусоре, бочке..."):
+# a junk heap by the fence, the rain barrel under the drainpipe, the dustbin. And things to look at.
+YARD0 = 40
+YARD = rect(YARD0, ROOF, HX - 1, GROUND_TOP - 1)   # tall enough for the tree and the drainpipe from the eaves
+CRATES += [
+    ('yard_junk', (mid(YARD0 + 4) + 4, FLOOR1), 'yard_junk', 'junk', 'outside', 'wall:-6,-22'),
+    ('yard_bin', (mid(YARD0 + 11) + 6, FLOOR1), 'yard_bin', 'bin', 'outside', 'wall:-8,-40'),
+    ('yard_barrel', (HX * T - 26, FLOOR1), 'yard_barrel', 'barrel', 'outside', 'wall:-7,-44'),
+]
+YARD_INSPECT = [
+    ('mailbox', (mid(YARD0) + 26, FLOOR1), 'inspect.mailbox', 'wall:0,-62'),
+    ('swing', (mid(YARD0 + 2) + 30, FLOOR1), 'inspect.swing', 'wall:0,-40'),
+    ('doghouse', (mid(YARD0 + 7) + 10, FLOOR1), 'inspect.doghouse', 'wall:10,-40'),
+    ('garden', (mid(YARD0 + 9) + 10, FLOOR1), 'inspect.garden', 'wall:0,-44'),
+]
+
 
 def layer(i, name, grid):
     return {
@@ -205,6 +222,7 @@ objects = [
     # the hatch to the basement: locked until she has the key (`key` = item id), then the ladder below opens
     point(8, 'hatch', 'hatch', HATCH_AT, [('key', 'basement_key'), ('text', 'inspect.hatch'), ('glint', 'floor:11,0'), ('side', 'inside')]),
     point(9, 'key', 'pickup', KEY_AT, [('item', 'basement_key'), ('text', 'pickup.basement_key'), ('side', 'outside')]),
+    point(10, 'yard', 'yard', YARD[:2], size=YARD[2:]),
 ]
 for name, xy, loot, look, side, glint in CRATES:
     objects.append(point(len(objects) + 1, name, 'container', xy, [('loot', loot), ('look', look), ('side', side), ('glint', glint)]))
@@ -212,6 +230,8 @@ for name, label, r in ROOMS:
     objects.append(point(len(objects) + 1, name, 'room', r[:2], [('label', label)], size=r[2:]))
 for name, xy, text, glint in INSPECT:
     objects.append(point(len(objects) + 1, name, 'inspect', xy, [('text', text), ('glint', glint), ('side', 'inside')]))
+for name, xy, text, glint in YARD_INSPECT:
+    objects.append(point(len(objects) + 1, name, 'inspect', xy, [('text', text), ('glint', glint), ('side', 'outside')]))
 
 tiled = {
     'type': 'map', 'version': '1.10', 'tiledversion': '1.11.0', 'orientation': 'orthogonal',

@@ -365,9 +365,127 @@ def box(look, opened):
     return img
 
 
+# ---------------------------------------------------------------- yard things to search (Ваня: "в куче мусора, в бочке")
+def outlined(img):
+    """Adds the 1 px dark outline around every opaque shape (the house style)."""
+    W, H = img.size
+    src = img.load()
+    out = img.copy()
+    px = out.load()
+    o = hexrgba(COL['outline'])
+    for y in range(H):
+        for x in range(W):
+            if src[x, y][3]:
+                continue
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if 0 <= x + dx < W and 0 <= y + dy < H and src[x + dx, y + dy][3] and src[x + dx, y + dy] != o:
+                    px[x, y] = o
+                    break
+    return out
+
+
+def yard_thing(look, opened):
+    """Barrel / dustbin / junk heap on the same 48×60 canvas as the crates. Bottom row = the ground."""
+    W, H = 48, 60
+    img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    px = img.load()
+
+    def put(x, y, role):
+        if 0 <= x < W and 0 <= y < H:
+            px[x, y] = hexrgba(COL[role])
+
+    def rect(x0, y0, x1, y1, role):
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                put(x, y, role)
+
+    if look == 'barrel':
+        # a rusty steel drum for rain water: bands, streaks, a dent
+        x0, x1, top = 11, 36, 22
+        for x in range(x0, x1 + 1):
+            k = (x - x0) / (x1 - x0)
+            role = 'brick_h' if k < .18 else 'brick' if k < .62 else 'brick_s' if k < .9 else 'mortar'
+            rect(x, top, x, H - 2, role)
+        for y in (top + 8, top + 24):           # rolled bands
+            rect(x0, y, x1, y, 'rust'); rect(x0, y + 1, x1, y + 1, 'brick_s')
+        for (sx, sy, n) in ((16, top + 3, 9), (27, top + 12, 6), (21, top + 27, 8), (31, top + 2, 4)):
+            for i in range(n):                  # rust streaks running down
+                put(sx, sy + i, 'rust' if i % 3 else 'mortar')
+        rect(24, top + 15, 27, top + 18, 'brick_s'); put(24, top + 15, 'mortar')     # dent
+        rect(x0 + 1, H - 2, x1 - 1, H - 1, 'mortar')
+        if not opened:
+            rect(x0 - 1, top - 3, x1 + 1, top - 1, 'metal_s'); rect(x0, top - 3, x1, top - 3, 'metal')
+            rect(22, top - 5, 25, top - 4, 'metal_s')        # bung
+        else:
+            rect(x0, top - 2, x1, top - 1, 'mortar'); rect(x0 + 2, top - 1, x1 - 2, top, 'bg_s')
+            put(14, top - 1, 'light'); put(30, top - 1, 'jacket_s')   # a glint of water inside
+            # the lid leaning on the barrel's right side
+            for i in range(24):
+                rect(37 + i // 5, H - 2 - i, 39 + i // 5, H - 2 - i, 'metal' if i % 7 else 'metal_s')
+    elif look == 'bin':
+        # a galvanised dustbin with ribs and a lid on a hinge
+        x0, x1, top = 12, 35, 22
+        for y in range(top, H - 1):
+            shrink = (H - 1 - y) // 14              # a little wider at the top
+            for x in range(x0 + 1 - shrink + 1, x1 - 1 + shrink):
+                k = (x - x0) / (x1 - x0)
+                role = 'light' if k < .1 else 'metal' if k < .55 else 'metal_s' if k < .88 else 'floor_s'
+                if (x - x0) % 5 == 2 and k > .1:
+                    role = 'metal_s' if role == 'metal' else 'floor_s'      # vertical ribs
+                put(x, y, role)
+        rect(x0 + 1, top + 4, x1 - 1, top + 4, 'floor_s'); rect(x0 + 2, H - 4, x1 - 2, H - 4, 'floor_s')
+        rect(8, top + 8, 10, top + 11, 'metal_s'); rect(37, top + 8, 39, top + 11, 'metal_s')   # handles
+        put(18, top + 16, 'rust'); put(19, top + 17, 'rust'); put(28, top + 26, 'rust')
+        if not opened:
+            rect(x0 - 2, top - 4, x1 + 2, top - 1, 'metal'); rect(x0 - 2, top - 1, x1 + 2, top - 1, 'metal_s')
+            rect(x0 - 1, top - 4, x1 + 1, top - 4, 'light')
+            rect(21, top - 7, 26, top - 6, 'metal_s')
+            rect(14, top - 8, 18, top - 5, 'paper'); put(15, top - 7, 'paper_s')    # a crumpled paper under the lid
+        else:
+            rect(x0, top - 1, x1, top, 'bg_s')
+            for i in range(28):                      # lid flipped back on its hinge, seen edge-on
+                y = top - 1 - i
+                xx = x1 + 3 - i // 5
+                rect(xx - 4, y, xx - 3, y, 'light'); rect(xx - 2, y, xx - 1, y, 'metal'); put(xx, y, 'metal_s')
+            rect(x1 - 6, top - 18, x1 - 5, top - 12, 'metal_s')   # its handle
+            rect(15, top - 3, 19, top - 1, 'paper_s')
+    else:  # junk: a heap of rubbish bags, a board, a tyre and a can
+        heap = [(10, 44, 15, 'bg_h'), (24, 40, 14, 'bg_s'), (36, 46, 11, 'bg_h'), (17, 34, 10, 'bg_s')]
+        for (cx, cy, r, role) in heap:
+            for y in range(cy - r, H - 1):
+                for x in range(cx - r, cx + r + 1):
+                    if (x - cx) ** 2 + ((y - cy) * 1.25) ** 2 <= r * r or (y > cy and abs(x - cx) <= r):
+                        put(x, y, role)
+            for i in range(-r + 3, r - 2, 2):        # creases and a shine on the plastic
+                put(cx + i // 2, cy - r // 2 + abs(i) // 3, 'floor')
+            put(cx - r // 3, cy - r // 2 - 1, 'floor_h')
+            rect(cx - 1, cy - r - 2, cx + 1, cy - r, role)   # the knot
+        if not opened:
+            for i in range(22):                      # a board sticking out
+                rect(4 + i, 30 - i // 2, 4 + i, 32 - i // 2, 'wood' if i % 9 else 'wood_s')
+            rect(38, 36, 43, 42, 'metal'); rect(38, 36, 43, 36, 'light')   # a can on top
+            for x in range(26, 42):                  # a tyre against the heap
+                for y in range(46, 59):
+                    d = ((x - 34) ** 2) / 64 + ((y - 52.5) ** 2) / 42
+                    if d <= 1:
+                        put(x, y, 'outline' if d > .45 else 'bg_s' if d > .2 else None or 'mortar')
+        else:
+            # torn open: bags slumped, rags and paper spilled on the ground
+            rect(1, H - 5, 12, H - 2, 'scarf'); rect(3, H - 6, 8, H - 6, 'scarf_s'); put(5, H - 4, 'scarf_s')   # rags
+            rect(33, H - 4, 45, H - 2, 'paper'); rect(35, H - 5, 40, H - 5, 'paper_s'); put(38, H - 3, 'paper_s')  # newspaper
+            rect(26, H - 6, 30, H - 2, 'metal'); rect(26, H - 6, 30, H - 6, 'light')                              # a can
+            rect(16, 28, 22, 31, 'bg_s')
+            for i in range(9):
+                put(20 + i, 30 + (i % 3), 'floor_h')
+    return outlined(img)
+
+
 for look in ('woodbox', 'army'):
     for opened in (False, True):
         box(look, opened).save(ROOT / f'src/assets/sprites/containers/{look}_{"open" if opened else "closed"}.png')
+for look in ('barrel', 'bin', 'junk'):
+    for opened in (False, True):
+        yard_thing(look, opened).save(ROOT / f'src/assets/sprites/containers/{look}_{"open" if opened else "closed"}.png')
 
 # preview for review: icons 6×, crates 4×
 prev = Image.new('RGBA', (16 * 6 * 8 + 40, 16 * 6 * 2 + 60 * 4 + 40), hexrgba(COL['bg_s']))
