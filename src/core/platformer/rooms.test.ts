@@ -44,3 +44,19 @@ describe('Rooms', () => {
     }
   });
 });
+
+describe('Rooms in a save', () => {
+  it('remembers visited rooms and gets them back', () => {
+    const list = [
+      { id: 'a', label: 'A', x: 0, y: 0, width: 10, height: 10 },
+      { id: 'b', label: 'B', x: 10, y: 0, width: 10, height: 10 },
+    ];
+    const r = new Rooms(list);
+    r.update(5, 5);
+    const restored = new Rooms(list);
+    restored.markVisited([...r.visitedIds, 'gone']);
+    expect(restored.look('a')).toBe('seen');
+    expect(restored.look('b')).toBe('dark');
+    expect(restored.visitedIds).toEqual(['a']);
+  });
+});
