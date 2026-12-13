@@ -6,6 +6,7 @@ import { Hero, type HeroInput, type HeroState } from '../core/platformer/hero';
 import { parseTiledLevel, rectContains, type LevelGrid, type LevelObject, type Rect, type TiledMap } from '../core/platformer/level';
 import { Rooms, type RoomLook } from '../core/platformer/rooms';
 import { services } from '../services';
+import { LevelSave, type HeroSpot, type WorldState } from './LevelSave';
 import startLevel from '../assets/levels/start.json';
 import worldUrl from '../assets/levels/start/world.png';
 import skyUrl from '../assets/levels/start/sky.png';
@@ -109,6 +110,8 @@ export class LevelScene extends Phaser.Scene {
   /** What she carries: item ids (for now only the basement key). */
   private items = new Set<string>();
   private itemIcons = new Map<string, Phaser.GameObjects.Image>();
+  /** Remembers the world in the save and puts it back on "Continue" (see LevelSave.ts). */
+  private saver!: LevelSave;
 
   constructor() {
     super('Level');
@@ -123,6 +126,11 @@ export class LevelScene extends Phaser.Scene {
     this.load.image('level-basement', basementUrl);
     this.load.image('hatch-lid', hatchUrl);
     preloadHeroine(this);
+  }
+
+  /** `resume`: started from "Continue" in the menu. */
+  init(data: { resume?: boolean }): void {
+    this.saver = new LevelSave(this, !!data?.resume);
   }
 
   create(): void {
@@ -182,7 +190,11 @@ export class LevelScene extends Phaser.Scene {
     kb.addCapture([K.LEFT, K.RIGHT, K.UP, K.DOWN, K.SPACE]);
 
     this.touch = TouchControls.wanted(this) ? new TouchControls(this) : undefined;
-    if (this.mode === 'asleep') {
+    if (this.saver.start()) {
+      this.mode = 'play';
+      cam.setFollowOffset(0, 0);
+      cam.fadeIn(500, 0, 0, 0);
+    } else if (this.mode === 'asleep') {
       playHeroineScene(this.sprite, 'asleep');
       cam.fadeIn(2500, 0, 0, 0);
       // Any key or tap wakes her up sooner.
@@ -202,6 +214,7 @@ export class LevelScene extends Phaser.Scene {
       this.mode = 'play';
       this.tweens.add({ targets: this.cameras.main.followOffset, x: 0, duration: 1800, ease: 'Sine.easeInOut' });
       this.showHint();
+      this.saver.save();
       services.analytics.track('intro_done', { level: 'start' });
     });
   }
@@ -365,6 +378,7 @@ export class LevelScene extends Phaser.Scene {
     else if (u.kind === 'pickup') this.pickUp(u);
     else if (u.kind === 'hatch') this.tryHatch(u);
     else this.say(t(u.obj.props.text ?? ''));
+    this.saver.save(true);
   }
 
   /** Takes the thing: it flies up to her and its icon appears in the corner of the screen. */
@@ -377,16 +391,20 @@ export class LevelScene extends Phaser.Scene {
     }
     u.sparkle?.destroy();
     u.sparkle = undefined;
+    this.showItemIcon(item, true);
+    this.say(t(u.obj.props.text ?? ''));
+    services.analytics.track('item_pickup', { item });
+  }
+
+  private showItemIcon(item: string, fadeIn: boolean): void {
     const icon = this.add
       .image(24 * UI_SCALE, 24 * UI_SCALE, 'key')
       .setScale(UI_SCALE * 1.5)
       .setScrollFactor(0)
       .setDepth(10)
-      .setAlpha(0);
-    this.tweens.add({ targets: icon, alpha: 1, duration: 300 });
+      .setAlpha(fadeIn ? 0 : 1);
+    if (fadeIn) this.tweens.add({ targets: icon, alpha: 1, duration: 300 });
     this.itemIcons.set(item, icon);
-    this.say(t(u.obj.props.text ?? ''));
-    services.analytics.track('item_pickup', { item });
   }
 
   /** The hatch: without the key it is just locked; with it, the padlock comes off and the ladder down opens. */
@@ -443,6 +461,7 @@ export class LevelScene extends Phaser.Scene {
     }
     if (entered) {
       this.showRoomName(entered.label);
+      this.saver.save();
       services.analytics.track('room_enter', { room: entered.id });
     }
   }
@@ -529,6 +548,7 @@ export class LevelScene extends Phaser.Scene {
     if (this.mode === 'reading') {
       if (Phaser.Input.Keyboard.JustDown(k.esc) || Phaser.Input.Keyboard.JustDown(k.e)) this.closeNote();
     } else if (Phaser.Input.Keyboard.JustDown(k.esc)) {
+      this.saver.save();
       this.scene.start('Title');
       return;
     }
@@ -559,6 +579,7 @@ export class LevelScene extends Phaser.Scene {
       this.acc -= STEP;
     }
     this.syncSprite();
+    this.saver.update(deltaMs / 1000);
     this.updateRooms();
     this.updatePrompt();
     this.updateSparkles(deltaMs / 1000);
@@ -602,6 +623,7 @@ export class LevelScene extends Phaser.Scene {
   }
 
   private showHint(): void {
+    if (!services.settings.get().showHints) return;
     const lines = [t('level.hint.move'), t('level.hint.jump'), t('level.hint.ladder'), t('level.hint.keys')];
     const hint = this.add
       .text(GAME_WIDTH / 2, 4 * UI_SCALE, lines.join('\n'), {
@@ -659,4 +681,67 @@ export class LevelScene extends Phaser.Scene {
       p.y = Phaser.Math.Wrap(p.y + a.vy * dt, -4, GAME_HEIGHT + 4);
     }
   }
+
+  // ---------- save (LevelSave.ts decides when; these say what) ----------
+
+  /** Where she stands, if it is a good spot to put her back on loading: on the ground, not mid-jump or on a ladder. */
+  heroSpot(): HeroSpot | undefined {
+    const h = this.hero;
+    if (this.mode !== 'play' || !h.onGround || h.climbing) return undefined;
+    return { x: Math.round(h.x), y: Math.round(h.y), facing: h.facing, crouching: h.crouching, inside: this.inside };
+  }
+
+  /** For the menu: "Дом: Прихожая" or "Пустошь у дома". */
+  placeName(): string {
+    const room = this.inside ? this.house?.rooms.current : undefined;
+    return room ? `${t('place.house')}: ${room.label}` : t('place.street');
+  }
+
+  captureWorld(spot: HeroSpot | undefined): WorldState {
+    return {
+      hero: spot,
+      hatchOpen: this.hatchOpen,
+      items: [...this.items],
+      used: this.usables.filter((u) => u.used).map(usableId),
+      rooms: this.house?.rooms.visitedIds ?? [],
+    };
+  }
+
+  /** "Continue": puts the world back the way it was saved. Called in create(), after the level is built. */
+  restoreWorld(w: WorldState): void {
+    const used = new Set(w.used);
+    this.hatchOpen = w.hatchOpen;
+    for (const u of this.usables) {
+      const done = used.has(usableId(u)) || (u.kind === 'hatch' && w.hatchOpen);
+      if (!done) continue;
+      u.used = true;
+      if (u.kind === 'pickup' || u.kind === 'hatch') {
+        u.sprite?.destroy();
+        u.sprite = undefined;
+        u.sparkle?.destroy();
+        u.sparkle = undefined;
+      }
+    }
+    for (const item of w.items) {
+      this.items.add(item);
+      this.showItemIcon(item, false);
+    }
+    this.house?.rooms.markVisited(w.rooms);
+    const spot = w.hero;
+    if (spot) {
+      this.hero.x = spot.x;
+      this.hero.y = spot.y;
+      this.hero.facing = spot.facing;
+      this.hero.crouching = spot.crouching;
+      this.setInside(spot.inside, true);
+    }
+    this.updateRooms(true);
+    this.syncSprite();
+    this.cameras.main.centerOn(this.sprite.x, this.sprite.y);
+  }
+}
+
+/** A stable name for a usable thing in the save: its kind and its name in the Tiled map. */
+function usableId(u: Usable): string {
+  return `${u.kind}:${u.obj.name}`;
 }
