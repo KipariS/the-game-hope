@@ -16,4 +16,10 @@ describe('settings', () => {
     expect(effectiveVolume({ ...DEFAULT_SETTINGS, volume: 80 })).toBeCloseTo(0.8);
     expect(effectiveVolume({ ...DEFAULT_SETTINGS, volume: 80, muted: true })).toBe(0);
   });
+
+  it('remembers whether the controls plate is folded (open by default, also for old settings)', () => {
+    expect(DEFAULT_SETTINGS.controlsOpen).toBe(true);
+    expect(normalizeSettings({ volume: 50 }).controlsOpen).toBe(true);
+    expect(normalizeSettings({ controlsOpen: false }).controlsOpen).toBe(false);
+  });
 });

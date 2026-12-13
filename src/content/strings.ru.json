@@ -88,5 +88,20 @@
   "settings.soon.cloud": "Облачные сохранения",
   "save.saved": "Сохранено",
   "place.street": "Пустошь у дома",
-  "place.house": "Дом"
+  "place.house": "Дом",
+  "crate.title.junk": "Куча мусора",
+  "crate.title.bin": "Мусорный бак",
+  "crate.title.barrel": "Бочка для воды",
+  "inspect.mailbox": "Почтовый ящик. Флажок поднят. Внутри размокшая газета:\n«...граждан просят не выключать радио...» Дата смыта.",
+  "inspect.swing": "Качели из старой шины. Верёвка ещё держит.\nКто-то раскачивал меня тут... папа?",
+  "inspect.doghouse": "Будка. Цепь не отстёгнута, а порвана.\nНа табличке кличка, её кто-то соскоблил.",
+  "inspect.garden": "Грядка. Подсолнухи высохли,\nно шляпки ещё полны семечек.",
+  "controls.title": "Управление",
+  "controls.run": "бег",
+  "controls.jump": "прыжок",
+  "controls.ladder": "лестница",
+  "controls.crawl": "ползком",
+  "controls.use": "действие",
+  "controls.bag": "рюкзак",
+  "controls.menu": "меню"
 }

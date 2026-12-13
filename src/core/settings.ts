@@ -6,8 +6,10 @@ export interface Settings {
   /** 0..100 */
   volume: number;
   muted: boolean;
-  /** The "how to move" hint at the start of a level. */
+  /** The "Управление" plate in the top-right corner of a level. */
   showHints: boolean;
+  /** That plate unfolded (true) or folded into one line (H or a click on it). */
+  controlsOpen: boolean;
   /** On-screen buttons: auto = only on touch screens. */
   touchButtons: TouchButtons;
 }
@@ -16,6 +18,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 70,
   muted: false,
   showHints: true,
+  controlsOpen: true,
   touchButtons: 'auto',
 };
 
@@ -30,6 +33,7 @@ export function normalizeSettings(raw: unknown): Settings {
     volume,
     muted: typeof r.muted === 'boolean' ? r.muted : d.muted,
     showHints: typeof r.showHints === 'boolean' ? r.showHints : d.showHints,
+    controlsOpen: typeof r.controlsOpen === 'boolean' ? r.controlsOpen : d.controlsOpen,
     touchButtons: r.touchButtons === 'on' || r.touchButtons === 'off' || r.touchButtons === 'auto' ? r.touchButtons : d.touchButtons,
   };
 }

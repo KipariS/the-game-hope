@@ -27,10 +27,12 @@ describe('content', () => {
     }
   });
 
-  it('puts crates in the start level: one in the house, one in the street, with real loot tables', () => {
+  it('puts crates in the start level: one in the house, the rest outside (wasteland and yard), with real loot tables', () => {
     const level = parseTiledLevel(startLevel as TiledMap);
     const crates = level.objects.filter((o) => o.type === 'container');
-    expect(crates.map((c) => c.props.side).sort()).toEqual(['inside', 'outside']);
+    expect(crates.filter((c) => c.props.side === 'inside').map((c) => c.name)).toEqual(['firewood_box']);
+    expect(crates.filter((c) => c.props.side === 'outside').map((c) => c.name).sort()).toEqual(['street_crate', 'yard_barrel', 'yard_bin', 'yard_junk']);
+    for (const c of crates) expect(t(`crate.title.${c.props.look}`), c.name).not.toContain('crate.title');
     for (const c of crates) expect(Object.keys(lootTables)).toContain(c.props.loot);
     // the key that opens the hatch is a real item
     const hatch = level.objects.find((o) => o.type === 'hatch')!;

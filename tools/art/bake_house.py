@@ -14,6 +14,7 @@ wallpaper, children's drawings, height marks on the door frame, a plaid, photos.
 detail: shapes and colours are right, an artist can redraw on top of these PNGs.
 """
 import json
+import math
 import random
 import sys
 from pathlib import Path
@@ -461,13 +462,36 @@ box(d, bdx1 - 30, fl - 50, bdx1 - 10, fl - 40, '#f4ece0')                # pillo
 box(d, bdx1 - 28, fl - 54, bdx1 - 12, fl - 46, '#f4ece0')
 
 # ====================================================================== facade
+# The front of the house, seen from the street. Light comes from the sunset on the left: lit edges are
+# on the top/left of things, cast shadows fall down and to the right. Plaster is a faded peach with blotches,
+# rain streaks under every ledge, hairline cracks and patches where it fell off and the brick shows.
 fac = Image.new('RGBA', (HW, HH), (0, 0, 0, 0))
 fp = fac.load()
 fd = ImageDraw.Draw(fac)
-PL, PL_S, PL_H = hexc('#c9a48a'), hexc('#a8846e'), hexc('#dcbba0')     # faded peach plaster
-BR, BR_S, MOR = C('brick'), C('brick_s'), C('mortar')
-rag = [rnd.randint(0, 2) for _ in range(16)]
-peel = [(rnd.randint(20, HW - 80), rnd.randint(30, HH - 70), rnd.randint(24, 60), rnd.randint(14, 34)) for _ in range(9)]
+PL, PL_S, PL_H, PL_D = hexc('#c9a48a'), hexc('#a8846e'), hexc('#dcbba0'), hexc('#8f6f5e')   # faded peach plaster
+BR, BR_S, BR_H, MOR = C('brick'), C('brick_s'), C('brick_h'), C('mortar')
+TRIM, TRIM_S, TRIM_H = hexc('#e8dcc0'), hexc('#b9a582'), hexc('#f4ece0')                   # window surrounds
+SH_T, SH_S, SH_H = hexc('#6f9a92'), hexc('#557a74'), hexc('#8fb8ae')                       # shutters, faded teal
+up = rooms['kids'][1]
+f2 = rooms['kids'][1] + rooms['kids'][3]
+f1 = HH
+EAVE, BELT = (0, 30), (f2, f2 + 22)
+PLINTH = HH - 24
+
+
+def shade(c, k):
+    r, g, b, a = c
+    return (max(0, min(255, int(r * k))), max(0, min(255, int(g * k))), max(0, min(255, int(b * k))), a)
+
+
+def fput(x, y, c):
+    if 0 <= x < HW and 0 <= y < HH:
+        fp[x, y] = C(c) if isinstance(c, str) else c
+
+
+def darken(x, y, k):
+    if 0 <= x < HW and 0 <= y < HH and fp[x, y][3]:
+        fp[x, y] = shade(fp[x, y], k)
 
 
 def bricks_at(x, y):
@@ -475,109 +499,363 @@ def bricks_at(x, y):
     off = (row % 2) * 10
     if y % 8 == 7 or (x + off) % 20 == 19:
         return MOR
-    return BR_S if (x * 7 + row * 13) % 11 == 0 else BR
+    v = (x // 20 * 7 + row * 13) % 11
+    if v == 0:
+        return BR_S
+    if v == 5 and y % 8 == 0:
+        return BR_H
+    return BR
+
+
+def vnoise(seed, scale):
+    r = random.Random(seed)
+    pts = [r.random() for _ in range(256)]
+
+    def f(x):
+        i, t = int(x // scale), (x % scale) / scale
+        t = t * t * (3 - 2 * t)
+        return pts[i % 256] * (1 - t) + pts[(i + 1) % 256] * t
+    return f
+
+
+nx, ny = vnoise(5, 37), vnoise(6, 23)
+# patches where the plaster fell off: irregular blobs (row-by-row wobble), brick shows through
+peel = [(rnd.randint(30, HW - 90), rnd.randint(40, HH - 80), rnd.randint(22, 56), rnd.randint(14, 30)) for _ in range(8)]
+peel_rag = [[rnd.randint(-5, 5) for _ in range(80)] for _ in peel]
+
+
+def in_peel(x, y):
+    for i, (px_, py_, pw, ph_) in enumerate(peel):
+        if py_ <= y < py_ + ph_:
+            k = y - py_
+            wob = peel_rag[i][k % 80] // 2 + peel_rag[i][(k // 3) % 80] // 2
+            taper = int(abs(k - ph_ / 2) * 0.9)
+            if px_ + taper + wob <= x < px_ + pw - taper + wob:
+                return True
+    return False
 
 
 for y in range(HH):
     for x in range(HW):
-        c = PL
-        if (x * 13 + y * 7) % 17 == 0 or (y // 3 + x // 40) % 9 == 0 and (x + y) % 3 == 0:
+        if x < 22 or x >= HW - 22:                   # brick corners (quoins)
+            fp[x, y] = bricks_at(x, y)
+            continue
+        if in_peel(x, y):
+            fp[x, y] = bricks_at(x, y)
+            continue
+        n = nx(x + y * .3) * .6 + ny(y + x * .2) * .4      # soft blotches of damp and sun-fade
+        c = PL_H if n > .74 and dith(x, y, (n - .74) * 4) else PL
+        if n < .3 and dith(x, y, (.3 - n) * 3):
             c = PL_S
-        for (px_, py_, pw, ph_) in peel:            # plaster fallen off: brick shows through
-            # an irregular blob: the edge wobbles by brick course and column
-            ex = (rag[(y // 8) % 16] * pw) // 6
-            ey = (rag[(x // 10) % 16] * ph_) // 6
-            if px_ + ex <= x < px_ + pw - ex // 2 and py_ + ey <= y < py_ + ph_ - ey // 2:
-                c = bricks_at(x, y)
-        if x < 22 or x >= HW - 22:                  # brick corners
-            c = bricks_at(x, y)
+        if ((x * 73856093) ^ (y * 19349663)) % 29 == 0:
+            c = PL_S                                 # grain of the render (scattered, no diagonal pattern)
         fp[x, y] = c
-# a darker band of grime above the ground
-for y in range(HH - 30, HH):
-    for x in range(HW):
-        if (x * 5 + y) % 4 < (y - HH + 30) // 8:
-            r, g, b, a = fp[x, y]
-            fp[x, y] = (int(r * .82), int(g * .8), int(b * .8), a)
-# eave band (roof slab) and belt course between the floors
-for (y0, y1) in ((0, 30), (rooms['kids'][1] + rooms['kids'][3], rooms['kids'][1] + rooms['kids'][3] + 22)):
+# the plaster edge around each patch: a lit lip on top/left, a shadow on bottom/right
+for y in range(1, HH - 1):
+    for x in range(23, HW - 23):
+        if fp[x, y] in (PL, PL_S, PL_H):
+            if in_peel(x + 1, y) or in_peel(x, y + 1):
+                fp[x, y] = PL_H
+            elif in_peel(x - 1, y) or in_peel(x, y - 1):
+                fp[x, y] = PL_D
+# corner quoins: a lit edge on the left corner, a shaded one on the right
+for y in range(HH):
+    fput(0, y, OUT); fput(HW - 1, y, OUT)
+    fput(21, y, MOR); fput(HW - 22, y, shade(MOR, .8))
+    if y % 8 != 7:
+        fput(1, y, BR_H)
+
+# hairline cracks: random walks, darker line with a light lip under it
+cr = random.Random(9)
+for (sx, sy, n) in ((60, 60, 70), (300, 40, 90), (560, 230, 60), (770, 120, 80), (420, 300, 50), (250, 250, 40)):
+    x, y = sx, sy
+    for _ in range(n):
+        x += cr.choice((-1, 0, 1, 1)); y += cr.choice((0, 1, 1))
+        if 23 < x < HW - 23 and 0 < y < HH - 1 and fp[x, y] in (PL, PL_S, PL_H):
+            fp[x, y] = PL_D
+            if fp[x, y + 1] in (PL, PL_S):
+                fp[x, y + 1] = PL_H
+
+# eave band (roof slab) and the belt course between floors: a moulding with dentils and a cast shadow
+for (y0, y1) in (EAVE, BELT):
     fd.rectangle((0, y0, HW - 1, y1), fill=C('floor'))
     fd.line((0, y0, HW - 1, y0), fill=C('floor_h'))
+    fd.line((0, y0 + 1, HW - 1, y0 + 1), fill=C('floor_h'))
+    fd.line((0, y0 + 6, HW - 1, y0 + 6), fill=C('floor_s'))            # the top fillet
     fd.line((0, y1, HW - 1, y1), fill=OUT)
     fd.line((0, y1 - 3, HW - 1, y1 - 3), fill=C('floor_s'))
+    for x in range(6, HW - 6, 14):                                     # dentil blocks under the moulding
+        fd.rectangle((x, y1 + 1, x + 7, y1 + 4), fill=C('floor'), outline=OUT)
+        fd.line((x + 1, y1 + 2, x + 6, y1 + 2), fill=C('floor_h'))
+    for x in range(1, HW - 1):                                         # cast shadow under it
+        for k in range(5, 9):
+            darken(x, y1 + k, .78 if k < 7 else .88)
+    for x in range(0, HW, 3):                                          # grime streaks running down from it
+        if (x * 37) % 11 < 3:
+            for k in range(9, 9 + (x * 13) % 26):
+                if dith(x, y1 + k, .5 - k / 70):
+                    darken(x, y1 + k, .86)
+
+# plinth: rough concrete blocks along the ground, damp at the bottom
+for y in range(PLINTH, HH):
+    for x in range(1, HW - 1):
+        c = C('floor') if (x // 44 + y // 12) % 2 else shade(C('floor'), .92)
+        if (y - PLINTH) % 12 == 0 or (x + (y // 12) * 22) % 44 == 0:
+            c = C('floor_s')
+        if y - PLINTH == 1:
+            c = C('floor_h')
+        if y > HH - 8 and dith(x, y, (y - HH + 8) / 9):
+            c = shade(c, .75)
+        fp[x, y] = c
+fd.line((0, PLINTH - 1, HW - 1, PLINTH - 1), fill=OUT)
+# a darker band of grime above the plinth
+for y in range(PLINTH - 26, PLINTH - 1):
+    for x in range(1, HW - 1):
+        if dith(x, y, (y - PLINTH + 26) / 40):
+            darken(x, y, .88)
+# two basement vents in the plinth: the cellar is under here (a hint for the curious)
+for vx in (150, 660):
+    fd.rectangle((vx, PLINTH + 5, vx + 26, PLINTH + 17), fill=C('bg_s'), outline=OUT)
+    for k in range(vx + 3, vx + 25, 4):
+        fd.line((k, PLINTH + 6, k, PLINTH + 16), fill=C('metal_s'))
+    fd.line((vx + 1, PLINTH + 6, vx + 25, PLINTH + 6), fill=C('metal'))
 fd.rectangle((0, 0, HW - 1, HH - 1), outline=OUT)
 
-
-def facade_window(x0, y0, x1, y1, curtain=None, boards=False, lit=False):
-    fd.rectangle((x0 - 6, y0 - 6, x1 + 6, y1 + 6), fill=C('#e8dcc0'), outline=OUT)   # plaster surround
-    fd.rectangle((x0, y0, x1, y1), fill=C('#3a1c2c'), outline=OUT)
-    for y in range(y0 + 1, y1):                  # sunset reflections on the glass: diagonal streaks
-        for x in range(x0 + 1, x1):
-            k = (x - x0 + (y - y0) * 26 // max(1, y1 - y0)) % 22
-            if k < 6:
-                fp[x, y] = C('#5c2a3e')
-            elif k == 7:
-                fp[x, y] = C('#7a3a4e')
-    if curtain:
-        fd.rectangle((x0 + 1, y0 + 1, x0 + 12, y1 - 1), fill=hexc(curtain[0]))
-        fd.rectangle((x1 - 12, y0 + 1, x1 - 1, y1 - 1), fill=hexc(curtain[0]))
-        fd.line((x0 + 6, y0 + 1, x0 + 6, y1 - 1), fill=hexc(curtain[1])); fd.line((x1 - 6, y0 + 1, x1 - 6, y1 - 1), fill=hexc(curtain[1]))
-    fd.line(((x0 + x1) // 2, y0, (x0 + x1) // 2, y1), fill=C('#e8dcc0'), width=3)
-    fd.line((x0, (y0 + y1) // 2 - 6, x1, (y0 + y1) // 2 - 6), fill=C('#e8dcc0'), width=3)
-    fd.polygon([(x1 - 2, y0 + 2), (x1 - 14, y0 + 2), (x1 - 2, y0 + 18)], fill=C('jacket_s'))   # a cracked pane
-    for sx in (x0 - 22, x1 + 7):                 # shutters, faded teal
-        fd.rectangle((sx, y0 - 4, sx + 14, y1 + 4), fill=C('#6f9a92'), outline=OUT)
-        for yy in range(y0, y1 + 2, 6):
-            fd.line((sx + 2, yy, sx + 12, yy), fill=C('#557a74'))
-    fd.rectangle((x0 - 10, y1 + 6, x1 + 10, y1 + 11), fill=C('floor_h'), outline=OUT)        # sill
-    if boards:
-        fd.line((x0 - 8, y0 + 18, x1 + 8, y0 + 34), fill=C('wood'), width=9)
-        fd.line((x0 - 8, y1 - 26, x1 + 8, y1 - 40), fill=C('wood_s'), width=9)
-        for (bx, by) in ((x0 - 4, y0 + 20), (x1 + 4, y0 + 32), (x0 - 4, y1 - 28), (x1 + 4, y1 - 39)):
-            fp[bx, by] = C('metal')
+SKY_REFLECT = [C('sky2'), C('sky3'), C('sky4'), C('city'), hexc('#2a1420')]   # glass, top to bottom
 
 
-up = rooms['kids'][1]
-f2 = rooms['kids'][1] + rooms['kids'][3]
-f1 = HH
-facade_window(118, up + 50, 206, up + 140, curtain=('#8ea8c8', '#7088a8'))          # kids' room: blue curtains
-facade_window(624, up + 50, 712, up + 140, curtain=('#c0a0b8', '#a08098'))          # parents' bedroom
-facade_window(128, f2 + 56, 216, f2 + 136, boards=True)                             # living room, boarded up
-facade_window(634, f2 + 56, 722, f2 + 136)                                           # kitchen
-# front door with a porch
+def glass(x0, y0, x1, y1):
+    """Glass reflecting the sunset: warm at the top, dark below, with dithered transitions and diagonal glints."""
+    h = max(1, y1 - y0)
+    for y in range(y0, y1 + 1):
+        t = (y - y0) / h * (len(SKY_REFLECT) - 1.01)
+        i = int(t)
+        for x in range(x0, x1 + 1):
+            c = SKY_REFLECT[i + 1] if dith(x, y, t - i) else SKY_REFLECT[i]
+            k = (x - x0 + (y - y0)) % 40
+            if k < 3:
+                c = shade(c, 1.35)                  # a sheen running diagonally
+            elif k == 3:
+                c = shade(c, 1.15)
+            fput(x, y, c)
+
+
+def star_crack(cx, cy, r, x0, y0, x1, y1):
+    """A broken pane: a dark hole with cracks radiating out of it."""
+    for y in range(cy - r // 3, cy + r // 3 + 1):
+        for x in range(cx - r // 3, cx + r // 3 + 1):
+            if (x - cx) ** 2 + (y - cy) ** 2 <= (r // 3) ** 2 and x0 <= x <= x1 and y0 <= y <= y1:
+                fput(x, y, '#1c0f16')
+    for a in (10, 60, 115, 170, 220, 290, 330):
+        for s in range(r // 3, r):
+            x = cx + round(math.cos(math.radians(a)) * s)
+            y = cy + round(math.sin(math.radians(a)) * s)
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                fput(x, y, TRIM_H if s % 4 else TRIM_S)
+
+
+def curtain(x0, y0, x1, y1, base, side):
+    """A curtain gathered to one side and tied back: folds as darker stripes, a lit edge."""
+    b, s = hexc(base[0]), hexc(base[1])
+    w = x1 - x0
+    for y in range(y0, y1 + 1):
+        t = (y - y0) / max(1, y1 - y0)
+        pinch = 1 - .55 * math.exp(-((t - .62) ** 2) / .01)      # the tie-back
+        cw = int(w * pinch)
+        for k in range(cw):
+            x = x0 + k if side < 0 else x1 - k
+            c = s if (k * 5 // max(1, cw)) % 2 else b
+            if k == cw - 1:
+                c = OUT
+            elif k == cw - 2:
+                c = shade(b, 1.15)
+            fput(x, y, c)
+
+
+def shutter(sx, y0, y1, askew=0):
+    """A louvred shutter; `askew` px = it hangs off its lower hinge and the bottom swings out."""
+    h = y1 - y0
+    for y in range(y0, y1 + 1):
+        off = round(askew * (y - y0) / h)
+        for x in range(sx, sx + 15):
+            X = x + off
+            if x in (sx, sx + 14) or y in (y0, y1):
+                c = OUT
+            elif x in (sx + 1, sx + 2) or y in (y0 + 1, y0 + 2):
+                c = SH_H if x == sx + 1 or y == y0 + 1 else SH_T
+            elif (y - y0) % 5 == 0:
+                c = shade(SH_S, .85)
+            elif (y - y0) % 5 == 1:
+                c = SH_H
+            else:
+                c = SH_T if x < sx + 11 else SH_S
+            if (x * 7 + y * 3) % 31 == 0:
+                c = TRIM_S                                       # flaking paint
+            fput(X, y, c)
+    for hy in (y0 + 8, y1 - 8):                                  # hinges
+        fd.rectangle((sx - 3 + (askew if hy > y0 + 20 else 0), hy, sx + 4, hy + 2), fill=C('metal_s'), outline=OUT)
+
+
+def facade_window(x0, y0, x1, y1, curtain_cols=None, boards=False, broken=None, tape=False, askew=0, box=False, lit=False):
+    # stone surround with a keystone; a shadow cast down-right onto the wall
+    for y in range(y0 - 8, y1 + 20):
+        for x in range(x0 - 8, x1 + 14):
+            darken(x + 3, y + 3, .9) if (x > x1 + 8 or y > y1 + 8) else None
+    fd.rectangle((x0 - 8, y0 - 8, x1 + 8, y1 + 8), fill=TRIM, outline=OUT)
+    fd.line((x0 - 7, y0 - 7, x1 + 7, y0 - 7), fill=TRIM_H); fd.line((x0 - 7, y0 - 7, x0 - 7, y1 + 7), fill=TRIM_H)
+    fd.line((x0 - 7, y1 + 7, x1 + 7, y1 + 7), fill=TRIM_S); fd.line((x1 + 7, y0 - 7, x1 + 7, y1 + 7), fill=TRIM_S)
+    kx = (x0 + x1) // 2
+    fd.polygon([(kx - 8, y0 - 14), (kx + 8, y0 - 14), (kx + 6, y0 - 4), (kx - 6, y0 - 4)], fill=TRIM, outline=OUT)
+    fd.line((kx - 7, y0 - 13, kx + 7, y0 - 13), fill=TRIM_H)
+    # the deep reveal: the opening is set back, the top and left inner faces are in shadow
+    fd.rectangle((x0, y0, x1, y1), fill=hexc('#2a1420'), outline=OUT)
+    glass(x0 + 5, y0 + 5, x1 - 1, y1 - 1)
+    fd.rectangle((x0 + 1, y0 + 1, x1 - 1, y0 + 4), fill=shade(TRIM_S, .7))
+    fd.rectangle((x0 + 1, y0 + 1, x0 + 4, y1 - 1), fill=shade(TRIM_S, .8))
+    if lit:                                                     # a warm light deep inside (unused for now)
+        fd.rectangle((x0 + 10, y0 + 30, x0 + 20, y1 - 8), fill=C('light'))
+    if curtain_cols:
+        curtain(x0 + 5, y0 + 5, x0 + 5 + (x1 - x0) // 4, y1 - 2, curtain_cols, -1)
+        curtain(x1 - 1 - (x1 - x0) // 4, y0 + 5, x1 - 1, y1 - 2, curtain_cols, 1)
+        fd.rectangle((x0 + 3, y0 + 3, x1 - 1, y0 + 5), fill=C('wood_s'))         # curtain rod
+    # sash bars: thick off-white wood, a lit top/left edge on each bar
+    mx, my = (x0 + x1) // 2, (y0 + y1) // 2 - 6
+    fd.rectangle((mx - 2, y0 + 1, mx + 2, y1 - 1), fill=TRIM, outline=OUT)
+    fd.rectangle((x0 + 1, my - 2, x1 - 1, my + 2), fill=TRIM, outline=OUT)
+    fd.line((mx - 1, y0 + 2, mx - 1, y1 - 2), fill=TRIM_H); fd.line((x0 + 2, my - 1, x1 - 2, my - 1), fill=TRIM_H)
+    if broken:
+        bx, by = broken
+        star_crack(bx, by, 18, x0 + 5, y0 + 5, x1 - 1, y1 - 1)
+    if tape:                                                    # a cracked pane held with a blue tape cross
+        tx0, ty0, tx1, ty1 = mx + 6, my + 6, x1 - 6, y1 - 6
+        fd.line((tx0, ty0, tx1, ty1), fill=C('#5b6f8c'), width=3); fd.line((tx0, ty1, tx1, ty0), fill=C('#5b6f8c'), width=3)
+        fd.line((tx0, ty0 - 1, tx1, ty1 - 1), fill=C('#7f8ea3'))
+    # the sill sticks out: a lit top, a dark front, a shadow and a rust-brown drip stain under it
+    fd.rectangle((x0 - 14, y1 + 8, x1 + 14, y1 + 14), fill=TRIM, outline=OUT)
+    fd.line((x0 - 13, y1 + 9, x1 + 13, y1 + 9), fill=TRIM_H)
+    fd.line((x0 - 13, y1 + 13, x1 + 13, y1 + 13), fill=TRIM_S)
+    for x in range(x0 - 13, x1 + 16):
+        for k in range(15, 19):
+            darken(x, y1 + k, .8)
+    for x in range(x0 - 6, x1 + 6, 3):
+        n = (x * 17) % 13 + 6
+        for k in range(19, 19 + n):
+            if dith(x, y1 + k, 1 - (k - 19) / n):
+                darken(x, y1 + k, .88)
+    shutter(x0 - 26, y0 - 4, y1 + 4)
+    shutter(x1 + 11, y0 - 4, y1 + 4, askew)
+    if boards:                                                  # boarded up: two planks with grain and rusty nails
+        for (ya, yb, col) in ((y0 + 16, y0 + 34, 'wood'), (y1 - 24, y1 - 42, 'wood_s')):
+            fd.line((x0 - 10, ya, x1 + 10, yb), fill=OUT, width=13)
+            fd.line((x0 - 9, ya, x1 + 9, yb), fill=C(col), width=10)
+            fd.line((x0 - 9, ya - 3, x1 + 9, yb - 3), fill=C('wood_h'))
+            for k in range(x0 - 4, x1 + 6, 17):
+                t = (k - x0 + 9) / (x1 - x0 + 18)
+                yy = round(ya + (yb - ya) * t)
+                fput(k, yy + 1, 'wood_d'); fput(k + 1, yy + 1, 'wood_d')
+            for (nx_, ny_) in ((x0 - 4, ya + (yb - ya) * .04), (x1 + 4, yb - (yb - ya) * .04)):
+                fput(nx_, round(ny_), 'metal'); fput(nx_, round(ny_) + 1, 'rust'); fput(nx_, round(ny_) + 2, 'rust'); fput(nx_, round(ny_) + 4, 'rust')
+    if box:                                                     # a flower box under the window, dry stalks in it
+        fd.rectangle((x0 - 4, y1 + 15, x1 + 4, y1 + 27), fill=C('wood_s'), outline=OUT)
+        fd.line((x0 - 3, y1 + 16, x1 + 3, y1 + 16), fill=C('wood'))
+        for k in range(x0 + 2, x1, 7):
+            h = 6 + (k * 7) % 11
+            fd.line((k, y1 + 15, k + (k % 3) - 1, y1 + 15 - h), fill=hexc('#8a8f52'))
+            fput(k + (k % 3) - 1, y1 + 14 - h, hexc('#62673a'))
+
+
+facade_window(118, up + 50, 206, up + 140, curtain_cols=('#8ea8c8', '#7088a8'))                         # kids' room: blue curtains
+facade_window(624, up + 50, 712, up + 140, curtain_cols=('#c0a0b8', '#a08098'), broken=(696, up + 66))  # parents' bedroom
+facade_window(128, f2 + 56, 216, f2 + 136, boards=True, broken=(150, f2 + 110))                       # living room, boarded up
+facade_window(634, f2 + 56, 722, f2 + 136, tape=True, askew=7, box=True)                               # kitchen
+
+# ---- front door: a recessed panelled door with a fanlight, a little canopy, steps and a lamp
 dx0, dx1 = DOOR_X - 24, DOOR_X + 24
-fd.rectangle((dx0 - 14, f1 - 116, dx1 + 14, f1 - 104), fill=C('floor'), outline=OUT)   # little canopy
-fd.polygon([(dx0 - 18, f1 - 116), (dx1 + 18, f1 - 116), (dx1 + 10, f1 - 126), (dx0 - 10, f1 - 126)], fill=C('brick_s'), outline=OUT)
-fd.rectangle((dx0 - 6, f1 - 104, dx1 + 6, f1 - 1), fill=C('#e8dcc0'), outline=OUT)
-fd.rectangle((dx0, f1 - 98, dx1, f1 - 8), fill=C('#5f8f88'), outline=OUT)
-for yy in (f1 - 90, f1 - 50):
-    fd.rectangle((dx0 + 6, yy, dx1 - 6, yy + 34), fill=C('#55807a'), outline=C('#456a64'))
-fd.rectangle((DOOR_X - 10, f1 - 86, DOOR_X + 10, f1 - 70), fill=C('#3a1c2c'), outline=OUT)
-fd.line((DOOR_X - 9, f1 - 74, DOOR_X + 2, f1 - 85), fill=C('#7a3a4e'), width=2)
-fd.rectangle((dx1 - 10, f1 - 52, dx1 - 5, f1 - 47), fill=C('metal'), outline=OUT)       # knob
-fd.rectangle((dx1 + 12, f1 - 84, dx1 + 24, f1 - 72), fill=C('#e8d9b0'), outline=OUT)    # house number 7
-fd.line((dx1 + 15, f1 - 81, dx1 + 21, f1 - 81), fill=OUT); fd.line((dx1 + 21, f1 - 81, dx1 + 17, f1 - 75), fill=OUT)
-fd.rectangle((dx0 - 16, f1 - 8, dx1 + 16, f1 - 1), fill=C('floor_h'), outline=OUT)      # step
-fd.line((dx0 - 15, f1 - 7, dx1 + 15, f1 - 7), fill=C('#b9a582'))
-# dead wall lamp, a mailbox, a pot with a dry plant
-fd.rectangle((dx0 - 30, f1 - 96, dx0 - 22, f1 - 84), fill=C('metal_s'), outline=OUT)
-fd.rectangle((dx0 - 28, f1 - 84, dx0 - 24, f1 - 80), fill=C('#6e6050'))
-fd.rectangle((dx1 + 28, f1 - 62, dx1 + 46, f1 - 48), fill=C('#5b6f8c'), outline=OUT)
-fd.line((dx1 + 30, f1 - 58, dx1 + 44, f1 - 58), fill=C('#3e4c66'))
-fd.polygon([(dx0 - 40, f1 - 18), (dx0 - 24, f1 - 18), (dx0 - 27, f1 - 1), (dx0 - 37, f1 - 1)], fill=C('brick'), outline=OUT)
+# canopy on two brackets, with its shadow
+for x in range(dx0 - 16, dx1 + 22):
+    for k in range(0, 10):
+        darken(x, f1 - 104 + k, .78)
+fd.polygon([(dx0 - 20, f1 - 116), (dx1 + 20, f1 - 116), (dx1 + 12, f1 - 128), (dx0 - 12, f1 - 128)], fill=C('brick_s'), outline=OUT)
+for k in range(dx0 - 10, dx1 + 12, 6):                          # roof tiles on the canopy
+    fd.line((k, f1 - 127, k - 2, f1 - 117), fill=C('brick'))
+fd.line((dx0 - 11, f1 - 127, dx1 + 11, f1 - 127), fill=C('brick_h'))
+fd.rectangle((dx0 - 16, f1 - 116, dx1 + 16, f1 - 106), fill=C('floor'), outline=OUT)
+fd.line((dx0 - 15, f1 - 115, dx1 + 15, f1 - 115), fill=C('floor_h'))
+for bx in (dx0 - 12, dx1 + 6):
+    fd.polygon([(bx, f1 - 106), (bx + 6, f1 - 106), (bx + 6, f1 - 92)], fill=C('wood_s'), outline=OUT)
+# door frame (architrave), then the dark recess, then the door itself
+fd.rectangle((dx0 - 8, f1 - 106, dx1 + 8, f1 - 1), fill=TRIM, outline=OUT)
+fd.line((dx0 - 7, f1 - 105, dx0 - 7, f1 - 2), fill=TRIM_H); fd.line((dx1 + 7, f1 - 105, dx1 + 7, f1 - 2), fill=TRIM_S)
+fd.rectangle((dx0 - 2, f1 - 100, dx1 + 2, f1 - 6), fill=hexc('#2a1420'), outline=OUT)
+glass(dx0 + 1, f1 - 99, dx1 - 1, f1 - 90)                       # fanlight
+for k in range(dx0 + 8, dx1, 8):
+    fd.line((k, f1 - 99, k, f1 - 90), fill=TRIM)
+fd.line((dx0 - 1, f1 - 89, dx1 + 1, f1 - 89), fill=TRIM)
+fd.rectangle((dx0, f1 - 88, dx1, f1 - 7), fill=C('#5f8f88'), outline=OUT)
+fd.line((dx0 + 1, f1 - 87, dx0 + 1, f1 - 8), fill=SH_H)
+fd.line((dx1 - 1, f1 - 87, dx1 - 1, f1 - 8), fill=SH_S)
+for (py0, py1) in ((f1 - 82, f1 - 56), (f1 - 46, f1 - 14)):     # raised panels: lit top/left, dark bottom/right
+    for (qx0, qx1) in ((dx0 + 5, DOOR_X - 3), (DOOR_X + 3, dx1 - 5)):
+        fd.rectangle((qx0, py0, qx1, py1), fill=C('#55807a'))
+        fd.line((qx0, py0, qx1, py0), fill=SH_H); fd.line((qx0, py0, qx0, py1), fill=SH_H)
+        fd.line((qx0, py1, qx1, py1), fill=C('#3f625c')); fd.line((qx1, py0, qx1, py1), fill=C('#3f625c'))
+fd.rectangle((DOOR_X - 8, f1 - 80, DOOR_X + 8, f1 - 66), fill=hexc('#2a1420'), outline=OUT)   # a little window in the door
+glass(DOOR_X - 7, f1 - 79, DOOR_X + 7, f1 - 67)
+for (sx, sy) in ((dx0 + 4, f1 - 30), (dx0 + 20, f1 - 20), (dx0 + 9, f1 - 64)):                # scratches and chipped paint
+    fd.line((sx, sy, sx + 5, sy + 3), fill=TRIM_S)
+fd.rectangle((dx1 - 10, f1 - 52, dx1 - 5, f1 - 47), fill=C('metal'), outline=OUT)            # knob (her E sparkle sits here)
+fput(dx1 - 9, f1 - 51, 'light')
+fd.rectangle((dx1 - 9, f1 - 44, dx1 - 6, f1 - 40), fill=C('metal_s'))                        # keyhole plate
+# house number plaque, a dead wall lamp with a cracked glass, the electricity meter with its cable
+fd.rectangle((dx1 + 14, f1 - 86, dx1 + 28, f1 - 70), fill=C('#e8d9b0'), outline=OUT)
+fd.line((dx1 + 17, f1 - 82, dx1 + 25, f1 - 82), fill=OUT); fd.line((dx1 + 25, f1 - 82, dx1 + 20, f1 - 74), fill=OUT)
+fd.rectangle((dx0 - 32, f1 - 98, dx0 - 20, f1 - 82), fill=C('metal_s'), outline=OUT)
+fd.rectangle((dx0 - 30, f1 - 94, dx0 - 22, f1 - 84), fill=hexc('#6e6050'))
+fd.line((dx0 - 29, f1 - 93, dx0 - 24, f1 - 86), fill=TRIM_S)
+fd.rectangle((dx0 - 28, f1 - 102, dx0 - 24, f1 - 98), fill=C('metal_s'), outline=OUT)
+mx0 = dx1 + 40
+fd.rectangle((mx0, f1 - 98, mx0 + 22, f1 - 70), fill=C('metal_s'), outline=OUT)                 # meter box
+fd.rectangle((mx0 + 3, f1 - 94, mx0 + 19, f1 - 84), fill=hexc('#2a1420'), outline=OUT)
+fd.ellipse((mx0 + 7, f1 - 92, mx0 + 15, f1 - 86), outline=C('metal'))
+fd.line((mx0 + 1, f1 - 97, mx0 + 21, f1 - 97), fill=C('metal'))
+for (cx, cy) in ((mx0 + 11, f1 - 99),):
+    x, y = cx, cy
+    while y > EAVE[1] + 10:                                     # the cable up to the eaves, stapled
+        fput(x, y, OUT); fput(x + 1, y, OUT)
+        if y % 30 == 0:
+            fd.rectangle((x - 1, y, x + 2, y + 1), fill=C('metal'))
+        y -= 1
+# mailbox by the door, two steps and a worn doormat
+fd.rectangle((dx1 + 30, f1 - 62, dx1 + 48, f1 - 46), fill=C('#5b6f8c'), outline=OUT)
+fd.line((dx1 + 31, f1 - 61, dx1 + 47, f1 - 61), fill=C('#7f8ea3'))
+fd.line((dx1 + 32, f1 - 56, dx1 + 46, f1 - 56), fill=C('#3e4c66'))
+for (sx0, sx1, sy0, sy1) in ((dx0 - 18, dx1 + 18, f1 - 6, f1 - 1), (dx0 - 10, dx1 + 10, f1 - 11, f1 - 6)):
+    fd.rectangle((sx0, sy0, sx1, sy1), fill=C('floor_h'), outline=OUT)
+    fd.line((sx0 + 1, sy0 + 1, sx1 - 1, sy0 + 1), fill=hexc('#b9a582'))
+    fd.line((sx1 - 6, sy0 + 2, sx1 - 2, sy1 - 1), fill=C('floor_s'))     # a chip off the corner
+fd.rectangle((dx0 - 2, f1 - 13, dx1 + 2, f1 - 11), fill=C('scarf_s'), outline=OUT)                  # doormat
+for k in range(dx0, dx1, 4):
+    fput(k, f1 - 12, 'scarf')
+# a pot with a dry plant
+fd.polygon([(dx0 - 44, f1 - 20), (dx0 - 26, f1 - 20), (dx0 - 29, f1 - 1), (dx0 - 41, f1 - 1)], fill=C('brick'), outline=OUT)
+fd.line((dx0 - 43, f1 - 19, dx0 - 27, f1 - 19), fill=C('brick_h'))
 for k in range(5):
-    fd.line((dx0 - 32, f1 - 18, dx0 - 40 + k * 4, f1 - 34 + (k % 2) * 6), fill=C('wood_s'))
-# dry ivy climbing the left corner
+    fd.line((dx0 - 35, f1 - 20, dx0 - 44 + k * 4, f1 - 38 + (k % 2) * 7), fill=C('wood_s'))
+# dry ivy climbing the left corner, with a few dead leaves
 iv = random.Random(3)
-x, y = 26, HH - 4
-for _ in range(220):
-    x = max(4, min(120, x + iv.choice((-1, 0, 0, 1))))
-    y -= iv.choice((0, 1, 1, 2))
-    if y < up + 20:
-        break
-    fp[x, y] = C('wood_s'); fp[min(HW - 1, x + 1), y] = C('wood_d')
-    if iv.random() < .4:
-        fp[min(HW - 1, x + 1), y] = C('#8a8f52')
-        fp[max(0, x - 1), y + 1 if y + 1 < HH else y] = C('#62673a')
+for (x, y, top) in ((26, HH - 26, up + 20), (40, HH - 26, f2 + 40)):
+    for _ in range(260):
+        x = max(4, min(120, x + iv.choice((-1, 0, 0, 1))))
+        y -= iv.choice((0, 1, 1, 2))
+        if y < top:
+            break
+        fput(x, y, 'wood_s'); fput(min(HW - 1, x + 1), y, 'wood_d')
+        if iv.random() < .35:
+            fput(min(HW - 1, x + 1), y, '#8a8f52')
+            fput(max(0, x - 1), min(HH - 1, y + 1), '#62673a')
+            if iv.random() < .4:
+                fput(max(0, x - 2), min(HH - 1, y + 1), '#8a8f52')
+
 # the porch crate she wakes up against (it collides outside; see make_level_start.py)
 for ty in range(HY // T, (HY + HH) // T):
     for tx in range(HX // T, (HX + HW) // T):
