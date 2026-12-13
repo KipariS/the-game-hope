@@ -27,6 +27,7 @@ TILES = [
     ('solid', 'rubble', (110, 88, 80), 'r'),      # 7 rubble / stones
     (None, 'roof', (60, 40, 50), 'R'),            # 8 roof (background layer, decoration)
     ('solid', 'furniture', (190, 150, 170), 'f'),  # 9 furniture: solid, painted by tools/art/bake_house.py
+    ('solid', 'pipe', (120, 120, 110), 'p'),       # 10 old concrete pipe lying in the street (its top wall)
 ]
 CHAR = {t[3]: i for i, t in enumerate(TILES)}
 
@@ -40,6 +41,8 @@ LADDER = HX + 11        # ladder from the corridor up to the upper corridor
 HATCH = HX + 13         # locked hatch to the basement (in the corridor floor)
 DOOR = HX + 15          # front door: from the street you see the facade, E goes in / out
 PORCH_CRATE = HX + 12   # outside, left of the door: the crate the heroine leans on when she wakes up
+BASEMENT_FLOOR = 28     # basement under the whole house: rows 23..27, floor slab 28 (row 22 = ground floor slab with the hatch)
+PIPE0, PIPE1 = HX2 + 2, HX2 + 8   # concrete pipe right of the house: crawl test; its far end is stuck in the mound (col PIPE1 + 1)
 
 
 def blank():
@@ -86,6 +89,16 @@ fill(I, HX + 1, HX + 3, 14, 14, 'f')
 # kitchen: a shelf above the counter, the cupboard top
 fill(I, HX + 19, HX + 20, 18, 18, '-')
 
+# basement: one storey under the whole house, down the ladder from the hatch in the hall floor.
+# Left part is the boiler room (an old stove right under the living-room fireplace), right part the cellar with the radio.
+fill(I, HX, HX2, GROUND_TOP, GROUND_TOP, '=')                  # ground floor slab, seen from below
+fill(I, HX, HX2, BASEMENT_FLOOR, BASEMENT_FLOOR, '=')
+for wx in (HX, HX2):
+    fill(I, wx, wx, GROUND_TOP + 1, BASEMENT_FLOOR - 1, '#')
+fill(I, HX + 10, HX + 10, GROUND_TOP + 1, GROUND_TOP + 2, '#')  # partition, doorway below it
+fill(I, HATCH, HATCH, GROUND_TOP, BASEMENT_FLOOR - 1, 'H')       # the hatch: the game keeps it solid until unlocked
+fill(I, HX + 20, HX + 23, 25, 25, '-')                          # shelf with jars in the cellar
+
 fill(back, HX, HX2, ROOF + 1, GROUND_TOP - 1, 'b')
 for (x0, x1, y0, y1) in ((HX + 4, HX + 6, 12, 13), (HX + 21, HX + 23, 12, 13),   # kids' room, bedroom
                          (HX + 5, HX + 7, 18, 19), (HX + 21, HX + 23, 18, 19)):  # living room, kitchen
@@ -99,6 +112,9 @@ fill(world, 102, 104, 18, 18, '-')
 fill(world, 48, 49, GROUND_TOP - 1, GROUND_TOP - 1, 'r')  # rubble heaps
 world[GROUND_TOP - 2][49] = 'r'
 fill(world, 118, 119, 21, 21, 'r')
+# an old concrete pipe lying on the ground: the top wall collides, inside is one tile high, so you crawl through.
+# Its far end runs into the mound and is clogged with earth: the key lies there.
+fill(world, PIPE0, PIPE1 + 1, GROUND_TOP - 2, GROUND_TOP - 2, 'p')
 # broken walls closing the level on both ends
 fill(world, 0, 1, 9, 19, '#'); fill(world, 2, 3, 18, 19, 'r')
 fill(world, W - 2, W - 1, 8, 19, '#'); fill(world, W - 4, W - 3, 18, 19, 'r')
@@ -106,7 +122,7 @@ for x in (0, 1, W - 2, W - 1):
     surface[x] = 20
     fill(world, x, x, 20, H - 1, 'g')
 
-FLOOR1, FLOOR2 = GROUND_TOP * T, 16 * T
+FLOOR1, FLOOR2, FLOORB = GROUND_TOP * T, 16 * T, BASEMENT_FLOOR * T
 mid = lambda col: col * T + T // 2
 SPAWN = (mid(PORCH_CRATE + 1), FLOOR1)                  # on the porch, against the crate, by the door
 NOTE = (SPAWN[0] + 36, FLOOR1)                          # on the ground by her feet
@@ -119,6 +135,7 @@ def rect(c0, r0, c1, r1):
 
 
 HOUSE = rect(HX, ROOF, HX2, GROUND_TOP - 1)
+BASEMENT = rect(HX, GROUND_TOP, HX2, BASEMENT_FLOOR)          # ground floor slab with the hatch .. basement floor
 # Rooms: a room is dark until the heroine walks in. `label` is shown when she enters.
 ROOMS = [
     ('living', 'Гостиная', rect(HX + 1, 17, HX + 9, 21)),
@@ -127,16 +144,26 @@ ROOMS = [
     ('kids', 'Детская', rect(HX + 1, 11, HX + 9, 15)),
     ('landing', 'Коридор', rect(HX + 11, 11, HX + 16, 15)),
     ('bedroom', 'Спальня родителей', rect(HX + 18, 11, HX + 24, 15)),
+    ('boiler', 'Котельная', rect(HX + 1, GROUND_TOP + 1, HX + 9, BASEMENT_FLOOR - 1)),
+    ('cellar', 'Подвал', rect(HX + 11, GROUND_TOP + 1, HX + 24, BASEMENT_FLOOR - 1)),
 ]
 # Things to look at with E: a short line from content/strings.ru.json.
+# `glint` = where the little sparkle sits, px from the point (x, y = the floor under it), and on what:
+# `floor` sparkles rise out of the floor line, `wall` sparkles sit on the wall / the thing itself.
+# Offsets match what tools/art/bake_house.py paints there.
+FIREPLACE_X = mid(HX + 2)
 INSPECT = [
-    ('hatch', (mid(HATCH), FLOOR1), 'inspect.hatch'),
-    ('fireplace', (mid(HX + 2), FLOOR1), 'inspect.fireplace'),
-    ('marks', (mid(HX + 17), FLOOR1), 'inspect.marks'),
-    ('bowl', (mid(HX + 18) + 8, FLOOR1), 'inspect.bowl'),
-    ('photo', (mid(HX + 21), FLOOR2), 'inspect.photo'),
-    ('window', (mid(HX + 5), FLOOR2), 'inspect.window'),
+    ('fireplace', (FIREPLACE_X, FLOOR1), 'inspect.fireplace', 'wall:1,-10'),
+    ('marks', (mid(HX + 17), FLOOR1), 'inspect.marks', 'wall:9,-64'),
+    ('bowl', (mid(HX + 18) + 8, FLOOR1), 'inspect.bowl', 'floor:6,0'),
+    ('photo', (mid(HX + 21), FLOOR2), 'inspect.photo', 'wall:-2,-47'),
+    ('window', (mid(HX + 5), FLOOR2), 'inspect.window', 'wall:-14,-82'),
+    ('stove', (FIREPLACE_X, FLOORB), 'inspect.stove', 'wall:9,-30'),
+    ('radio', (mid(HX + 15), FLOORB), 'inspect.radio', 'wall:8,-50'),
+    ('jars', (mid(HX + 21) + 16, FLOORB), 'inspect.jars', 'wall:-18,-108'),
 ]
+HATCH_AT = (mid(HATCH), FLOOR1)
+KEY_AT = (PIPE1 * T - 14, FLOOR1)                       # at the clogged far end of the pipe, just before the earth
 DRAWING = (HX * T + T + 14, FLOOR2)                     # a child's drawing, under the bed in the kids' room
 
 
@@ -166,13 +193,17 @@ objects = [
     point(2, 'note', 'note', NOTE, [('note', 'start'), ('side', 'outside')]),
     point(3, 'camera', 'camera', CAMERA),
     point(4, 'house', 'house', HOUSE[:2], size=HOUSE[2:]),
-    point(5, 'door', 'door', (mid(DOOR), FLOOR1)),
+    point(5, 'door', 'door', (mid(DOOR), FLOOR1), [('glint', 'wall:16,-49')]),
     point(6, 'drawing', 'note', DRAWING, [('note', 'drawing'), ('side', 'inside')]),
+    point(7, 'basement', 'basement', BASEMENT[:2], size=BASEMENT[2:]),
+    # the hatch to the basement: locked until she has the key (`key` = item id), then the ladder below opens
+    point(8, 'hatch', 'hatch', HATCH_AT, [('key', 'basement_key'), ('text', 'inspect.hatch'), ('glint', 'floor:11,0'), ('side', 'inside')]),
+    point(9, 'key', 'pickup', KEY_AT, [('item', 'basement_key'), ('text', 'pickup.basement_key'), ('side', 'outside')]),
 ]
 for name, label, r in ROOMS:
     objects.append(point(len(objects) + 1, name, 'room', r[:2], [('label', label)], size=r[2:]))
-for name, xy, text in INSPECT:
-    objects.append(point(len(objects) + 1, name, 'inspect', xy, [('text', text), ('side', 'inside')]))
+for name, xy, text, glint in INSPECT:
+    objects.append(point(len(objects) + 1, name, 'inspect', xy, [('text', text), ('glint', glint), ('side', 'inside')]))
 
 tiled = {
     'type': 'map', 'version': '1.10', 'tiledversion': '1.11.0', 'orientation': 'orthogonal',
@@ -208,6 +239,7 @@ for i, (_, _, col, ch) in enumerate(TILES):
     d.rectangle((x, y, x + T - 1, y + T - 1), fill=col + (200,), outline=(36, 22, 26, 255))
     d.text((x + 12, y + 10), ch, fill=(36, 22, 26, 255))
 img.save(ROOT / 'src/assets/tilesets/collision.png')
-merged = [[interior[y][x] if HOUSE[0] <= x * T < HOUSE[0] + HOUSE[2] and HOUSE[1] <= y * T < HOUSE[1] + HOUSE[3] else world[y][x]
+in_rect = lambda r, x, y: r[0] <= x * T < r[0] + r[2] and r[1] <= y * T < r[1] + r[3]
+merged = [[interior[y][x] if in_rect(HOUSE, x, y) or in_rect(BASEMENT, x, y) else world[y][x]
            for x in range(W)] for y in range(H)]
 print('\n'.join(''.join(r) for r in merged[4:]))

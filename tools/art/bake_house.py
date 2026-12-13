@@ -3,9 +3,11 @@
 Run:  python3 tools/art/bake_house.py [level-name]      (default: start; run after bake_level.py)
 Reads: src/assets/levels/<level>.json: the `house` rectangle, `room` rectangles, `door`, `inspect`
        points, the `background` layer (empty cells = windows) and the `interior` layer (ladders, furniture).
-Writes src/assets/levels/<level>/:
+Writes src/assets/levels/<level>/ (reads world.png from bake_level.py for the basement):
   facade.png    the front of the house, the size of the `house` rectangle (covers the cutaway outside)
   interior.png  wallpaper, wooden floors and furniture of each room, same size; windows stay transparent
+  basement.png  the `basement` rectangle: ground floor slab with the open hatch, boiler room and cellar
+  hatch.png     the closed hatch lid with a padlock (44×14)
 
 Mood (Ваня): pastel, a family nest with a history. Outside is wasteland, inside it is warm: faded
 wallpaper, children's drawings, height marks on the door frame, a plaid, photos. Placeholder level of
@@ -53,6 +55,14 @@ def inside_at(tx, ty):
     return mat.get(INSIDE[ty * GW + tx] & 0x1FFFFFFF)
 
 
+BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+
+
+def dith(x, y, t):
+    """Ordered dithering, same as bake_level.py."""
+    return t * 16 > BAYER[y % 4][x % 4] + .5
+
+
 def hexc(s, a=255):
     s = s.lstrip('#')
     return tuple(int(s[i:i + 2], 16) for i in (0, 2, 4)) + (a,)
@@ -80,7 +90,9 @@ def local(x, y):
     return x - HX, y - HY
 
 
-rooms = {o['name']: (o['x'] - HX, o['y'] - HY, o['width'], o['height']) for o in objects if o.get('type') == 'room'}
+# rooms of the house itself (the basement's rooms are painted into basement.png further down)
+rooms = {o['name']: (o['x'] - HX, o['y'] - HY, o['width'], o['height']) for o in objects
+         if o.get('type') == 'room' and o['y'] < HY + HH}
 door = next(o for o in objects if o.get('type') == 'door')
 DOOR_X = door['x'] - HX
 inspect = {o['name']: (o['x'] - HX, o['y'] - HY) for o in objects if o.get('type') == 'inspect'}
@@ -193,7 +205,7 @@ for name, (x0, y0, w, h) in rooms.items():
     floorboards(x0 - 2, x0 + w + 2, y0 + h)
 
 # partitions: wall cut-away (plaster section) and door frames in the doorways
-for col in sorted({((o['x'] + o['width']) // T) for o in objects if o.get('type') == 'room'}):
+for col in sorted({((o['x'] + o['width']) // T) for o in objects if o.get('type') == 'room' and o['y'] < HY + HH}):
     tx = col
     if tx * T >= HX + HW - T:
         continue
@@ -219,6 +231,40 @@ for col in (rooms['living'][0] + rooms['living'][2], rooms['hall'][0] + rooms['h
         box(d, x0 + 2, y0, x0 + 6, y1 - 1, 'wood'); box(d, x0 + T - 7, y0, x0 + T - 3, y1 - 1, 'wood')
         for yy in range(y0, y1):
             put(x0 + 3, yy, 'wood_h'); put(x0 + T - 6, yy, 'wood_h')
+
+def draw_ladder(put_, tx, ty0, ty1, ox, oy):
+    """Same ladder as tools/art/bake_level.py paints: rails and rungs over cells ty0..ty1-1 of column tx."""
+    y0, y1 = ty0 * T, ty1 * T
+    x0, x1 = tx * T + 5, tx * T + T - 8
+    for y in range(y0 - 6, y1):
+        for rx in (x0, x1):
+            for dx, c in ((-1, 'outline'), (0, 'wood_h'), (1, 'wood'), (2, 'wood_s'), (3, 'outline')):
+                put_(rx + dx - ox, y - oy, c)
+        if (y - y0) % 14 == 6:
+            for x in range(x0 + 3, x1):
+                for dy, c in ((0, 'wood_h'), (1, 'wood'), (2, 'wood_s'), (3, 'outline')):
+                    put_(x - ox, y + dy - oy, c)
+
+
+def ladders(rows):
+    """Runs of ladder cells of the interior layer within the given rows: (column, first row, row after the last)."""
+    out = []
+    for tx in range(GW):
+        ty = rows[0]
+        while ty < rows[1]:
+            if inside_at(tx, ty) != 'ladder':
+                ty += 1
+                continue
+            start = ty
+            while ty < rows[1] and inside_at(tx, ty) == 'ladder':
+                ty += 1
+            out.append((tx, start, ty))
+    return out
+
+
+# The stair ladder of the hall goes over the wallpaper (before, the wallpaper hid it once the hall was lit).
+for tx, ty0, ty1 in ladders((HY // T, (HY + HH) // T)):
+    draw_ladder(put, tx, ty0, ty1, HX, HY)
 
 # ---- living room: cold fireplace, armchair with a plaid, rug, lamp
 lx0, ly0, lw, lh = rooms['living']
@@ -295,14 +341,6 @@ d.line((cx - 14, fl - 104, cx + 18, fl - 104), fill=C('wood_s'), width=4)
 d.polygon([(cx - 8, fl - 102), (cx + 4, fl - 102), (cx + 8, fl - 52), (cx - 12, fl - 52)], fill=C('#6e5850'), outline=OUT)
 d.line((cx - 2, fl - 100, cx - 2, fl - 56), fill=C('#4f3f3a'))
 d.polygon([(cx + 11, fl - 102), (cx + 16, fl - 102), (cx + 15, fl - 70), (cx + 11, fl - 72)], fill=C('#d0a0a8'), outline=OUT)
-# the hatch in the floor: planks with an iron ring and a padlock
-hxp = inspect['hatch'][0]
-box(d, hxp - 18, fl - 2, hxp + 18, fl + 5, 'wood_s')
-for x in range(hxp - 16, hxp + 17, 6):
-    d.line((x, fl - 1, x, fl + 4), fill=C('wood_d'))
-d.ellipse((hxp - 4, fl - 8, hxp + 4, fl), outline=C('metal_s'), width=2)
-box(d, hxp + 8, fl - 9, hxp + 14, fl - 2, 'metal')                     # padlock
-d.arc((hxp + 8, fl - 14, hxp + 14, fl - 6), 180, 360, fill=C('metal_s'), width=2)
 # height marks on the kitchen door post
 mx = inspect['marks'][0] - 16 + T - 7
 for i, h_ in enumerate((40, 52, 64)):
@@ -551,7 +589,221 @@ for ty in range(HY // T, (HY + HH) // T):
             fd.line((x0 + 3, y0 + T - 4, x0 + T - 4, y0 + 3), fill=C('wood_s'), width=3)
             fd.rectangle((x0 + 1, y0 + 1, x0 + T - 2, y0 + 3), fill=C('wood_h'))
 
+# ====================================================================== basement + hatch lid
+# basement.png covers the `basement` rectangle: the ground floor slab (with the open hatch) and the storey under it.
+# The game shows it only inside the house once the hatch is unlocked; until then you see plain earth (world.png).
+# hatch.png is the closed lid with the padlock, drawn over the hall floor until she opens it.
+base_obj = next((o for o in objects if o.get('type') == 'basement'), None)
+hatch_obj = next((o for o in objects if o.get('type') == 'hatch'), None)
+basement_png = None
+if base_obj:
+    BX, BY, BW, BH = base_obj['x'], base_obj['y'], base_obj['width'], base_obj['height']
+    world_img = Image.open(ROOT / f'src/assets/levels/{LEVEL}/world.png').convert('RGBA')
+    bas = world_img.crop((BX, BY, BX + BW, BY + BH))            # slab on top and earth under the floor, as outside
+    bp = bas.load()
+    bd = ImageDraw.Draw(bas)
+    br = random.Random(11)
+
+    def bput(x, y, c):
+        if 0 <= x < BW and 0 <= y < BH:
+            bp[x, y] = C(c) if isinstance(c, str) else c
+
+    def bbox(x0, y0, x1, y1, fill, line=OUT):
+        bd.rectangle((x0, y0, x1, y1), fill=C(fill) if isinstance(fill, str) else fill, outline=line)
+
+    CEIL = T                     # local y where the basement starts (under the ground floor slab)
+    FLB = BH - T                 # local y of the basement floor
+    # slab underside
+    for x in range(BW):
+        for y in range(20, CEIL):
+            bput(x, y, 'floor_s' if y < CEIL - 3 else 'outline' if y == CEIL - 1 else 'bg_s')
+    # back wall: rough dark stone of the old foundation, damp towards the floor
+    stone = ('bg', 'bg_h', 'bg_s')
+    for row, y0 in enumerate(range(CEIL, FLB, 14)):
+        x = -(row % 2) * 11
+        while x < BW:
+            w = br.randint(16, 30)
+            c = br.choice(stone)
+            for y in range(y0, min(y0 + 14, FLB)):
+                for xx in range(max(0, x), min(BW, x + w)):
+                    col = c
+                    if y == y0 or xx == x:
+                        col = 'outline' if (xx + y) % 3 else 'mortar'
+                    elif y == y0 + 1 and c != 'bg_s':
+                        col = 'bg_h'
+                    if y > FLB - 30 and dith(xx, y, (y - (FLB - 30)) / 40):
+                        col = 'bg_s'                              # damp
+                    bput(xx, y, col)
+            x += w
+    # cutaway of the outer walls: brick, like the walls of the house above
+    for wx0 in (0, BW - T):
+        for y in range(CEIL, FLB):
+            for x in range(wx0, wx0 + T):
+                lx = x - wx0
+                row = y // 8
+                c = 'mortar' if y % 8 == 7 or (lx + (row % 2) * 10) % 20 == 19 else 'brick_s' if (x * 7 + row * 13) % 11 == 0 else 'brick'
+                bput(x, y, c)
+            bput(wx0 + (T - 1 if wx0 == 0 else 0), y, 'outline')
+    # floor slab
+    for x in range(BW):
+        for y in range(FLB, FLB + 16):
+            bput(x, y, 'floor_h' if y == FLB else 'floor' if y < FLB + 12 else 'floor_s')
+        bput(x, FLB + 16, 'outline')
+        if (x * 13) % 29 == 0:
+            bput(x, FLB + 1, 'floor_s')
+
+    def local_b(px_x):
+        return px_x - BX
+
+    # partition between the boiler room and the cellar (brick above a doorway, like upstairs)
+    rooms_b = {o['name']: (o['x'] - BX, o['y'] - BY, o['width'], o['height']) for o in objects
+               if o.get('type') == 'room' and o['y'] >= BY}
+    for tx in range(BX // T, (BX + BW) // T):
+        for ty in range(BY // T + 1, (BY + BH) // T - 1):
+            if inside_at(tx, ty) == 'brick' and BX < tx * T < BX + BW - T:
+                x0, y0 = tx * T - BX, ty * T - BY
+                for y in range(y0, y0 + T):                       # brick section, like the outer walls
+                    for x in range(x0 + 4, x0 + T - 4):
+                        row = y // 8
+                        bput(x, y, 'mortar' if y % 8 == 7 or (x + (row % 2) * 10) % 20 == 19 else 'brick')
+                    bput(x0 + 4, y, 'outline'); bput(x0 + T - 5, y, 'outline')
+                if inside_at(tx, ty + 1) is None:                 # lintel and posts of the doorway
+                    y1 = ty * T - BY + T
+                    bbox(x0 + 1, y1 - 6, x0 + T - 2, y1, 'wood')
+                    bbox(x0 + 3, y1, x0 + 8, FLB - 1, 'wood_s'); bbox(x0 + T - 9, y1, x0 + T - 4, FLB - 1, 'wood_s')
+
+    # ---- the open hatch in the slab and the ladder down
+    if hatch_obj:
+        hx = hatch_obj['x'] - BX
+        bbox(hx - 16, 0, hx + 15, CEIL - 1, 'outline', None)
+        for y in range(2, CEIL - 1):
+            for x in range(hx - 14, hx + 14):
+                bput(x, y, 'bg_s' if y > 10 and dith(x, y, .4) else 'outline')
+        bd.line((hx - 17, 0, hx - 17, CEIL - 1), fill=C('floor_h')); bd.line((hx + 16, 0, hx + 16, CEIL - 1), fill=C('floor_s'))
+    for tx, ty0, ty1 in ladders((BY // T, (BY + BH) // T)):
+        draw_ladder(bput, tx, ty0, ty1, BX, BY)
+
+    # ---- boiler room: an old cast-iron stove right under the fireplace upstairs, its flue goes up into the chimney
+    fire = inspect.get('fireplace', (0, 0))[0] + HX            # world px
+    sx = fire - BX
+    IRON, IRON_H, IRON_S = hexc('#3e3536'), hexc('#5d5150'), hexc('#2a2224')
+    bd.rectangle((sx - 6, CEIL - 12, sx + 6, FLB - 78), fill=C('metal_s'), outline=OUT)   # flue, straight up into the slab (to the fireplace)
+    bd.line((sx - 3, CEIL - 11, sx - 3, FLB - 78), fill=C('metal'))
+    for yy in (CEIL + 20, CEIL + 58):
+        bbox(sx - 8, yy, sx + 8, yy + 4, 'metal_s')                               # pipe clamps
+    bbox(sx - 31, FLB - 80, sx + 31, FLB - 74, IRON_H)                            # top plate
+    bbox(sx - 28, FLB - 74, sx + 28, FLB - 12, IRON)                              # body
+    for yy in range(FLB - 70, FLB - 14, 6):
+        bd.line((sx - 26, yy, sx - 22, yy), fill=IRON_H)
+    for (rx, ry) in ((sx - 24, FLB - 70), (sx + 24, FLB - 70), (sx - 24, FLB - 17), (sx + 24, FLB - 17)):
+        bput(rx, ry, 'metal')
+    bbox(sx - 14, FLB - 52, sx + 14, FLB - 22, 'metal_s')                         # fire door frame
+    bbox(sx - 11, FLB - 49, sx + 11, FLB - 25, IRON_S)
+    for xx in range(sx - 8, sx + 9, 4):
+        bd.line((xx, FLB - 45, xx, FLB - 37), fill=hexc('#6e3020'))               # slits, a faint old glow
+    bbox(sx + 7, FLB - 31, sx + 12, FLB - 29, 'metal', None)                      # handle (the sparkle sits here)
+    bbox(sx - 20, FLB - 19, sx + 20, FLB - 14, IRON_S)                            # ash pan
+    for lx in (sx - 26, sx + 22):
+        bbox(lx, FLB - 12, lx + 4, FLB - 1, IRON_S)
+    # coal heap, firewood, a shovel and a bucket
+    for i in range(70):
+        cx_, cy_ = sx + 40 + br.randint(0, 56), FLB - 1 - br.randint(0, 14)
+        if cy_ > FLB - 1 - (14 - abs(cx_ - (sx + 68)) // 3):
+            bd.ellipse((cx_ - 3, cy_ - 2, cx_ + 3, cy_ + 2), fill=IRON_S if i % 3 else IRON_H, outline=OUT)
+    wx0 = sx + 106
+    for r_ in range(4):
+        for k in range(4 - r_ // 2):
+            lx = wx0 + k * 15 + (r_ % 2) * 7
+            ly = FLB - 8 - r_ * 13
+            bd.ellipse((lx, ly - 7, lx + 13, ly + 6), fill=C('wood'), outline=OUT)
+            bd.ellipse((lx + 4, ly - 3, lx + 9, ly + 2), outline=C('wood_s'))
+    shx = wx0 + 70
+    bd.line((shx, FLB - 70, shx + 14, FLB - 12), fill=C('wood_s'), width=3)
+    bd.polygon([(shx + 10, FLB - 14), (shx + 22, FLB - 16), (shx + 24, FLB - 2), (shx + 12, FLB - 1)], fill=C('metal_s'), outline=OUT)
+    bbox(shx + 30, FLB - 22, shx + 48, FLB - 1, 'metal_s')
+    bd.arc((shx + 30, FLB - 34, shx + 48, FLB - 14), 180, 360, fill=OUT)
+
+    # ---- cellar: workbench with the broken radio, a shelf of jars over food crates, a bulb, a sled
+    rad = inspect.get('radio', (0, 0))[0] + HX - BX
+    bbox(rad - 40, FLB - 34, rad + 64, FLB - 29, 'wood')                          # workbench
+    bd.line((rad - 39, FLB - 33, rad + 63, FLB - 33), fill=C('wood_h'))
+    for lx in (rad - 36, rad + 56):
+        bbox(lx, FLB - 29, lx + 4, FLB - 1, 'wood_s')
+    bbox(rad - 22, FLB - 60, rad + 20, FLB - 34, '#7a5638')                       # the radio
+    bbox(rad - 18, FLB - 56, rad - 2, FLB - 42, '#3a2a26', None)                  # speaker grille
+    for yy in range(FLB - 55, FLB - 42, 2):
+        bd.line((rad - 17, yy, rad - 3, yy), fill=C('#5a4436'))
+    bbox(rad, FLB - 54, rad + 16, FLB - 46, '#c9b9a0')                            # dial window
+    bd.line((rad + 6, FLB - 53, rad + 6, FLB - 47), fill=C('brick'))
+    for kx in (rad + 3, rad + 13):
+        bd.ellipse((kx - 2, FLB - 43, kx + 2, FLB - 39), fill=C('metal'), outline=OUT)
+    bd.line((rad + 18, FLB - 60, rad + 30, FLB - 84), fill=C('metal'))           # bent antenna
+    bd.line((rad - 20, FLB - 36, rad + 18, FLB - 58), fill=C('metal_s'))          # crack across the case
+    for i, (dx, c) in enumerate(((28, 'metal'), (36, 'wood_h'), (44, 'brick'))):  # screwdriver, wires, a tube
+        bd.line((rad + dx, FLB - 35, rad + dx + 10, FLB - 37 + i), fill=C(c), width=2)
+    shelf_cells = [(tx, ty) for ty in range(BY // T, (BY + BH) // T) for tx in range(BX // T, (BX + BW) // T)
+                   if inside_at(tx, ty) == 'plank']
+    if shelf_cells:
+        s0 = min(c[0] for c in shelf_cells) * T - BX - 4
+        s1 = (max(c[0] for c in shelf_cells) + 1) * T - BX + 4
+        sy = shelf_cells[0][1] * T - BY
+        bbox(s0, sy, s1, sy + 6, 'wood')
+        bd.line((s0, sy, s1, sy), fill=C('wood_h'))
+        for bx_ in (s0 + 8, s1 - 12):
+            bd.polygon([(bx_, sy + 7), (bx_ + 4, sy + 7), (bx_ + 4, sy + 20)], fill=C('metal_s'))
+        jar_cols = ('#a9472f', '#d0603e', '#8a8f52', '#e0a050', '#a9472f', '#c06070', '#8a8f52', '#e0a050')
+        x = s0 + 6
+        for i, c in enumerate(jar_cols):
+            h_ = 10 + (i * 5) % 5
+            bbox(x, sy - h_, x + 9, sy - 1, c)
+            bbox(x + 1, sy - h_ - 3, x + 8, sy - h_, 'metal_s', None)
+            bput(x + 2, sy - h_ + 2, 'light')
+            bbox(x + 2, sy - h_ + 4, x + 7, sy - h_ + 6, '#e8d9b0', None)          # label
+            x += 13 + (i % 3 == 2) * 4
+        for i, cx_ in enumerate(range(s0 + 44, s1 - 30, 38)):                       # crates of tins under the shelf
+            bbox(cx_, FLB - 30, cx_ + 34, FLB - 1, 'wood')
+            for yy in range(FLB - 22, FLB - 1, 8):
+                bd.line((cx_ + 1, yy, cx_ + 33, yy), fill=C('wood_s'))
+            if i % 2 == 0:
+                for k in range(3):
+                    bbox(cx_ + 4 + k * 10, FLB - 40, cx_ + 11 + k * 10, FLB - 31, 'metal')
+    bulb_x = rad + 110
+    bd.line((bulb_x, CEIL, bulb_x, CEIL + 30), fill=OUT)
+    bd.ellipse((bulb_x - 5, CEIL + 30, bulb_x + 5, CEIL + 41), fill=C('#d8d0b8'), outline=OUT)
+    bk = rad + 96                                                               # an old bicycle leaning on the wall
+    for wx_ in (bk, bk + 50):
+        bd.ellipse((wx_ - 16, FLB - 33, wx_ + 16, FLB - 1), outline=OUT, width=3)
+        bd.ellipse((wx_ - 14, FLB - 31, wx_ + 14, FLB - 3), outline=C('metal_s'))
+        bput(wx_, FLB - 17, 'metal')
+    for a, b in (((bk, FLB - 17), (bk + 20, FLB - 40)), ((bk + 20, FLB - 40), (bk + 44, FLB - 40)),
+                 ((bk + 44, FLB - 40), (bk + 50, FLB - 17)), ((bk + 20, FLB - 40), (bk + 26, FLB - 17)),
+                 ((bk + 26, FLB - 17), (bk, FLB - 17)), ((bk + 26, FLB - 17), (bk + 44, FLB - 40))):
+        bd.line(a + b, fill=C('#5b6f8c'), width=3)
+    bd.line((bk + 18, FLB - 44, bk + 26, FLB - 44), fill=OUT, width=3)            # saddle
+    bd.line((bk + 44, FLB - 40, bk + 42, FLB - 50), fill=C('metal_s'), width=2)
+    bd.line((bk + 38, FLB - 50, bk + 48, FLB - 50), fill=OUT, width=2)            # handlebar
+    # cobwebs in the corners
+    for (cx_, dirx) in ((T, 1), (BW - T - 1, -1)):
+        for k in range(0, 22, 5):
+            bd.line((cx_, CEIL + k, cx_ + dirx * (22 - k), CEIL), fill=C('metal_s'))
+        bd.line((cx_, CEIL, cx_ + dirx * 16, CEIL + 16), fill=C('metal_s'))
+    basement_png = bas
+
+# the closed hatch lid with an iron ring and a padlock: 44×14, its bottom edge 5 px under the floor line
+lid = Image.new('RGBA', (44, 14), (0, 0, 0, 0))
+ld = ImageDraw.Draw(lid)
+ld.rectangle((4, 7, 39, 13), fill=C('wood_s'), outline=OUT)
+for x in range(6, 39, 6):
+    ld.line((x, 8, x, 12), fill=C('wood_d'))
+ld.line((5, 8, 38, 8), fill=C('wood'))
+ld.ellipse((18, 1, 26, 9), outline=C('metal_s'), width=2)
+ld.rectangle((30, 1, 36, 8), fill=C('metal'), outline=OUT)
+ld.arc((30, -4, 36, 4), 180, 360, fill=C('metal_s'), width=2)
+
 out_dir = ROOT / f'src/assets/levels/{LEVEL}'
 inner.save(out_dir / 'interior.png', optimize=True)
 fac.save(out_dir / 'facade.png', optimize=True)
+lid.save(out_dir / 'hatch.png', optimize=True)
+if basement_png:
+    basement_png.save(out_dir / 'basement.png', optimize=True)
 print(f'baked {LEVEL} house: {HW}x{HH} at ({HX}, {HY}), {len(rooms)} rooms')

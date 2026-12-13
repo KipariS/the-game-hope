@@ -27,7 +27,7 @@
    "imageheight": 96,
    "tilewidth": 32,
    "tileheight": 32,
-   "tilecount": 10,
+   "tilecount": 11,
    "columns": 4,
    "margin": 0,
    "spacing": 0,
@@ -169,6 +169,21 @@
        "name": "material",
        "type": "string",
        "value": "furniture"
+      }
+     ]
+    },
+    {
+     "id": 10,
+     "properties": [
+      {
+       "name": "kind",
+       "type": "string",
+       "value": "solid"
+      },
+      {
+       "name": "material",
+       "type": "string",
+       "value": "pipe"
       }
      ]
     }
@@ -7284,14 +7299,14 @@
     0,
     0,
     0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
     0,
     0,
     0,
@@ -11750,6 +11765,32 @@
     0,
     0,
     0,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    5,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
     0,
     0,
     0,
@@ -11864,6 +11905,7 @@
     0,
     0,
     0,
+    1,
     0,
     0,
     0,
@@ -11873,8 +11915,10 @@
     0,
     0,
     0,
+    1,
     0,
     0,
+    5,
     0,
     0,
     0,
@@ -11886,6 +11930,7 @@
     0,
     0,
     0,
+    1,
     0,
     0,
     0,
@@ -12000,6 +12045,7 @@
     0,
     0,
     0,
+    1,
     0,
     0,
     0,
@@ -12009,8 +12055,10 @@
     0,
     0,
     0,
+    1,
     0,
     0,
+    5,
     0,
     0,
     0,
@@ -12022,6 +12070,7 @@
     0,
     0,
     0,
+    1,
     0,
     0,
     0,
@@ -12136,6 +12185,7 @@
     0,
     0,
     0,
+    1,
     0,
     0,
     0,
@@ -12148,13 +12198,19 @@
     0,
     0,
     0,
+    5,
     0,
     0,
     0,
     0,
     0,
     0,
+    4,
+    4,
+    4,
+    4,
     0,
+    1,
     0,
     0,
     0,
@@ -12269,6 +12325,7 @@
     0,
     0,
     0,
+    1,
     0,
     0,
     0,
@@ -12281,6 +12338,7 @@
     0,
     0,
     0,
+    5,
     0,
     0,
     0,
@@ -12292,6 +12350,7 @@
     0,
     0,
     0,
+    1,
     0,
     0,
     0,
@@ -12406,6 +12465,7 @@
     0,
     0,
     0,
+    1,
     0,
     0,
     0,
@@ -12418,6 +12478,7 @@
     0,
     0,
     0,
+    5,
     0,
     0,
     0,
@@ -12429,6 +12490,7 @@
     0,
     0,
     0,
+    1,
     0,
     0,
     0,
@@ -12543,79 +12605,32 @@
     0,
     0,
     0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
     0,
     0,
     0,
@@ -12901,7 +12916,14 @@
      "height": 0,
      "rotation": 0,
      "visible": true,
-     "point": true
+     "point": true,
+     "properties": [
+      {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:16,-49"
+      }
+     ]
     },
     {
      "id": 6,
@@ -12929,6 +12951,80 @@
     },
     {
      "id": 7,
+     "name": "basement",
+     "type": "basement",
+     "x": 1824,
+     "y": 704,
+     "width": 832,
+     "height": 224,
+     "rotation": 0,
+     "visible": true
+    },
+    {
+     "id": 8,
+     "name": "hatch",
+     "type": "hatch",
+     "x": 2256,
+     "y": 704,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true,
+     "properties": [
+      {
+       "name": "key",
+       "type": "string",
+       "value": "basement_key"
+      },
+      {
+       "name": "text",
+       "type": "string",
+       "value": "inspect.hatch"
+      },
+      {
+       "name": "glint",
+       "type": "string",
+       "value": "floor:11,0"
+      },
+      {
+       "name": "side",
+       "type": "string",
+       "value": "inside"
+      }
+     ]
+    },
+    {
+     "id": 9,
+     "name": "key",
+     "type": "pickup",
+     "x": 2866,
+     "y": 704,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true,
+     "properties": [
+      {
+       "name": "item",
+       "type": "string",
+       "value": "basement_key"
+      },
+      {
+       "name": "text",
+       "type": "string",
+       "value": "pickup.basement_key"
+      },
+      {
+       "name": "side",
+       "type": "string",
+       "value": "outside"
+      }
+     ]
+    },
+    {
+     "id": 10,
      "name": "living",
      "type": "room",
      "x": 1856,
@@ -12946,7 +13042,7 @@
      ]
     },
     {
-     "id": 8,
+     "id": 11,
      "name": "hall",
      "type": "room",
      "x": 2176,
@@ -12964,7 +13060,7 @@
      ]
     },
     {
-     "id": 9,
+     "id": 12,
      "name": "kitchen",
      "type": "room",
      "x": 2400,
@@ -12982,7 +13078,7 @@
      ]
     },
     {
-     "id": 10,
+     "id": 13,
      "name": "kids",
      "type": "room",
      "x": 1856,
@@ -13000,7 +13096,7 @@
      ]
     },
     {
-     "id": 11,
+     "id": 14,
      "name": "landing",
      "type": "room",
      "x": 2176,
@@ -13018,7 +13114,7 @@
      ]
     },
     {
-     "id": 12,
+     "id": 15,
      "name": "bedroom",
      "type": "room",
      "x": 2400,
@@ -13036,31 +13132,43 @@
      ]
     },
     {
-     "id": 13,
-     "name": "hatch",
-     "type": "inspect",
-     "x": 2256,
-     "y": 704,
-     "width": 0,
-     "height": 0,
+     "id": 16,
+     "name": "boiler",
+     "type": "room",
+     "x": 1856,
+     "y": 736,
+     "width": 288,
+     "height": 160,
      "rotation": 0,
      "visible": true,
-     "point": true,
      "properties": [
       {
-       "name": "text",
+       "name": "label",
        "type": "string",
-       "value": "inspect.hatch"
-      },
-      {
-       "name": "side",
-       "type": "string",
-       "value": "inside"
+       "value": "Котельная"
       }
      ]
     },
     {
-     "id": 14,
+     "id": 17,
+     "name": "cellar",
+     "type": "room",
+     "x": 2176,
+     "y": 736,
+     "width": 448,
+     "height": 160,
+     "rotation": 0,
+     "visible": true,
+     "properties": [
+      {
+       "name": "label",
+       "type": "string",
+       "value": "Подвал"
+      }
+     ]
+    },
+    {
+     "id": 18,
      "name": "fireplace",
      "type": "inspect",
      "x": 1904,
@@ -13077,6 +13185,11 @@
        "value": "inspect.fireplace"
       },
       {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:1,-10"
+      },
+      {
        "name": "side",
        "type": "string",
        "value": "inside"
@@ -13084,7 +13197,7 @@
      ]
     },
     {
-     "id": 15,
+     "id": 19,
      "name": "marks",
      "type": "inspect",
      "x": 2384,
@@ -13101,6 +13214,11 @@
        "value": "inspect.marks"
       },
       {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:9,-64"
+      },
+      {
        "name": "side",
        "type": "string",
        "value": "inside"
@@ -13108,7 +13226,7 @@
      ]
     },
     {
-     "id": 16,
+     "id": 20,
      "name": "bowl",
      "type": "inspect",
      "x": 2424,
@@ -13125,6 +13243,11 @@
        "value": "inspect.bowl"
       },
       {
+       "name": "glint",
+       "type": "string",
+       "value": "floor:6,0"
+      },
+      {
        "name": "side",
        "type": "string",
        "value": "inside"
@@ -13132,7 +13255,7 @@
      ]
     },
     {
-     "id": 17,
+     "id": 21,
      "name": "photo",
      "type": "inspect",
      "x": 2512,
@@ -13149,6 +13272,11 @@
        "value": "inspect.photo"
       },
       {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:-2,-47"
+      },
+      {
        "name": "side",
        "type": "string",
        "value": "inside"
@@ -13156,7 +13284,7 @@
      ]
     },
     {
-     "id": 18,
+     "id": 22,
      "name": "window",
      "type": "inspect",
      "x": 2000,
@@ -13171,6 +13299,98 @@
        "name": "text",
        "type": "string",
        "value": "inspect.window"
+      },
+      {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:-14,-82"
+      },
+      {
+       "name": "side",
+       "type": "string",
+       "value": "inside"
+      }
+     ]
+    },
+    {
+     "id": 23,
+     "name": "stove",
+     "type": "inspect",
+     "x": 1904,
+     "y": 896,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true,
+     "properties": [
+      {
+       "name": "text",
+       "type": "string",
+       "value": "inspect.stove"
+      },
+      {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:9,-30"
+      },
+      {
+       "name": "side",
+       "type": "string",
+       "value": "inside"
+      }
+     ]
+    },
+    {
+     "id": 24,
+     "name": "radio",
+     "type": "inspect",
+     "x": 2320,
+     "y": 896,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true,
+     "properties": [
+      {
+       "name": "text",
+       "type": "string",
+       "value": "inspect.radio"
+      },
+      {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:8,-50"
+      },
+      {
+       "name": "side",
+       "type": "string",
+       "value": "inside"
+      }
+     ]
+    },
+    {
+     "id": 25,
+     "name": "jars",
+     "type": "inspect",
+     "x": 2528,
+     "y": 896,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true,
+     "properties": [
+      {
+       "name": "text",
+       "type": "string",
+       "value": "inspect.jars"
+      },
+      {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:-18,-108"
       },
       {
        "name": "side",

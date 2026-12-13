@@ -420,8 +420,9 @@ def sparkle(x, y):
     put(x, y, 'light')
 
 
-finds = [('pipe', .12, 50), ('gem', .3, 70), ('skull', .45, 56), ('bone', .47, 74), ('board', .6, 60),
-         ('can', .7, 24), ('tire', .8, 120), ('gem', .9, 64), ('radio', .55, 150)]
+# Nothing under the house: the basement is there (skull, bone and the buried radio moved out from under it).
+finds = [('pipe', .12, 50), ('gem', .3, 70), ('skull', .395, 56), ('bone', .375, 74), ('board', .6, 60),
+         ('can', .7, 24), ('tire', .8, 120), ('gem', .9, 64), ('radio', .665, 150)]
 for name, fx, depth in finds:
     x = int(W * fx)
     stamp(name, x, SURF[x] + depth)
@@ -706,6 +707,78 @@ if outside:
     for x in range(top[0], min(W, top[0] + 500)):
         t = (x - top[0]) / 500
         put(x, int(top[1] + 18 + math.sin(t * math.pi) * 90 + t * 60), 'outline')
+
+# ------------------------------------------------------------------ concrete pipe lying in the street
+# Tiles `pipe` = its top wall (solid). Under it one empty tile: she crawls through. Drawn as a cutaway,
+# like the house: a dark tube with her inside. Where earth fills the tube (it runs into a mound) it is clogged.
+def paint_pipe(c0, c1, ty):
+    x0, x1 = c0 * T - 6, c1 * T
+    yt, yi, yf = ty * T + 4, ty * T + 21, (ty + 2) * T          # outer top, inner top (visual), floor = ground line
+    yb = yf + 4                                                  # bottom wall, sunk into the ground
+    open_x1 = next((c * T for c in range(c0, c1) if WORLD[ty + 1][c] is not None), c1 * T)
+    for x in range(x0, min(x1, open_x1 + 10)):              # past the clog only the heap of earth is seen
+        rim = x < x0 + 9                                         # the socket (bell) end is a little fatter
+        top = yt - (3 if rim else 0)
+        for y in range(top, yb + 1):
+            inner = yi <= y < yf and x >= x0 + 9
+            if inner and x < open_x1:
+                k = (y - yi) / (yf - yi)
+                col = 'outline' if k < .25 else 'bg_s' if k < .8 or not dith(x, y, .5) else 'mortar'
+                if (x - x0) % 56 in (0, 1) and .15 < k < .85:   # ring joints on the far wall
+                    col = 'mortar'
+                if y >= yf - 3:
+                    col = 'wood_s' if dith(x, y, .6) else 'mortar'   # silt on the bottom
+            elif inner:
+                col = 'wood_s' if dith(x, y, .55) else ('fur_s' if dith(x + 3, y, .4) else 'mortar')   # clogged with earth
+            else:
+                col = 'floor'
+                if y == top or y == yb:
+                    col = 'outline'
+                elif y == top + 1:
+                    col = 'floor_h'
+                elif y in (yi - 1, yf) and x >= x0 + 9:
+                    col = 'outline'
+                elif y > yf:
+                    col = 'floor_s'
+                elif y > yi - 5 and y < yi:
+                    col = 'floor_s'
+                elif (x * 13 + y * 7) % 23 == 0:
+                    col = 'floor_s'
+                if (x - x0) % 56 in (0, 1) and not inner:
+                    col = 'floor_s' if y not in (top, yb) else col
+                if x in (x0, x0 + 9) and y != yb:
+                    col = 'outline'
+            put(x, y, col)
+    for x in range(x0 + 12, x1, 37):                             # rust streaks from old fittings
+        for y in range(yt + 3, yt + 3 + 3 + (x % 5)):
+            put(x, y, 'rust' if y % 2 else 'brick_s')
+    for x in range(x0 + 4, x1, 3):                               # dry grass along the top
+        if (x * 7) % 5 < 2:
+            for i in range(1 + (x * 11) % 4):
+                put(x, yt - 1 - i, 'wood_h' if i else 'wood')
+    # the far end disappears into the mound: a rounded heap of earth over it, flowing into the hill
+    cx, hx0, hx1 = open_x1 + 18, open_x1 - 14, x1 + 46
+    for x in range(hx0, hx1):
+        t = (x - cx) / ((cx - hx0) if x < cx else (hx1 - cx))
+        base = SURF[x] if 0 <= x < W else yf
+        ytop = int(yt - 7 + (base - (yt - 7)) * min(1, t * t) + (sn1(x * 4) - .5) * 3)
+        for y in range(ytop, base + 2):
+            col = 'outline' if y == ytop else 'wood' if y == ytop + 1 else 'fur' if dith(x, y, .3) else 'wood_s'
+            put(x, y, col)
+        if (x * 7) % 9 < 2:
+            for i in range(1 + (x * 5) % 5):
+                put(x, ytop - 1 - i, 'wood_h' if i > 1 else 'wood')
+
+for ty in range(GH - 1):
+    tx = 0
+    while tx < GW:
+        if WORLD[ty][tx] != 'pipe':
+            tx += 1
+            continue
+        start = tx
+        while tx < GW and WORLD[ty][tx] == 'pipe':
+            tx += 1
+        paint_pipe(start, tx, ty)
 
 out_dir = ROOT / f'src/assets/levels/{LEVEL}'
 out_dir.mkdir(exist_ok=True)

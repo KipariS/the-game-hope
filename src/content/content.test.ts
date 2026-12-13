@@ -29,6 +29,13 @@ describe('content', () => {
     for (const id of noteIds) expect(note(id).text.length).toBeGreaterThan(0);
   });
 
+  it('has a line for everything you can look at, pick up or unlock in the start level', () => {
+    const level = parseTiledLevel(startLevel as TiledMap);
+    const things = level.objects.filter((o) => ['inspect', 'pickup', 'hatch'].includes(o.type));
+    expect(things.length).toBeGreaterThan(5);
+    for (const o of things) expect(t(o.props.text ?? '')).not.toBe(o.props.text ?? '');
+  });
+
   it('starts the heroine waking up by the door', () => {
     const level = parseTiledLevel(startLevel as TiledMap);
     expect(level.spawnPose).toBe('wake');
