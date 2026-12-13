@@ -2,9 +2,22 @@
 import itemsJson from './items.json';
 import stringsRu from './strings.ru.json';
 import notesJson from './notes.json';
+import lootJson from './loot.json';
 import type { ItemDef } from '../core/types';
+import type { LootTable } from '../core/loot';
 
 export const items: readonly ItemDef[] = itemsJson as ItemDef[];
+const itemsById = new Map(items.map((i) => [i.id, i]));
+
+/** An item by id; unknown ids show up as a visible placeholder instead of crashing the game. */
+export function itemDef(id: string): ItemDef {
+  return itemsById.get(id) ?? { id, name: `?${id}`, category: 'scrap', maxStack: 1 };
+}
+
+/** Loot tables by name (the `loot` property of a crate in the level). */
+export const lootTables: Readonly<Record<string, LootTable>> = Object.fromEntries(
+  Object.entries(lootJson).filter(([k]) => !k.startsWith('_')),
+) as Record<string, LootTable>;
 
 const strings: Record<string, string> = stringsRu;
 

@@ -1,7 +1,7 @@
 // When and how the level is saved. What is saved is said by LevelScene (captureWorld / restoreWorld).
 //
-// The level registers a "world" section in the save. Other systems (the inventory, later quests) register
-// their own sections the same way: services.save.register('inventory', { capture, restore }).
+// The level registers a "world" section in the save. Other systems register their own sections the same way:
+// the backpack and crates are 'inventory' (LevelScene.create), later quests.
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from '../config';
 import { t } from '../content';
@@ -23,8 +23,8 @@ export interface WorldState {
   /** No spot = she has not got up yet; she starts at the spawn point. */
   hero?: HeroSpot;
   hatchOpen: boolean;
-  /** Item ids she carries (only the basement key for now; the inventory will take this over). */
-  items: string[];
+  /** Old saves only: item ids she carried before the backpack. Now the "inventory" section keeps them. */
+  items?: string[];
   /** Usables already used: "kind:name" from the Tiled map (read notes, taken key, looked-at things). */
   used: string[];
   /** Rooms of the house she has seen. */

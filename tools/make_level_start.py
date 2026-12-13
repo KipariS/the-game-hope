@@ -165,6 +165,12 @@ INSPECT = [
 HATCH_AT = (mid(HATCH), FLOOR1)
 KEY_AT = (PIPE1 * T - 14, FLOOR1)                       # at the clogged far end of the pipe, just before the earth
 DRAWING = (HX * T + T + 14, FLOOR2)                     # a child's drawing, under the bed in the kids' room
+# Crates to search (`loot` = table in content/loot.json, `look` = sprite in src/assets/sprites/containers/).
+# One in the house (a firewood box by the fireplace), one out in the wasteland to the left (an old army crate).
+CRATES = [
+    ('firewood_box', (mid(HX + 4) + 16, FLOOR1), 'firewood_box', 'woodbox', 'inside', 'wall:-11,-27'),
+    ('street_crate', (mid(24), 21 * T), 'street_crate', 'army', 'outside', 'wall:-14,-25'),
+]
 
 
 def layer(i, name, grid):
@@ -200,6 +206,8 @@ objects = [
     point(8, 'hatch', 'hatch', HATCH_AT, [('key', 'basement_key'), ('text', 'inspect.hatch'), ('glint', 'floor:11,0'), ('side', 'inside')]),
     point(9, 'key', 'pickup', KEY_AT, [('item', 'basement_key'), ('text', 'pickup.basement_key'), ('side', 'outside')]),
 ]
+for name, xy, loot, look, side, glint in CRATES:
+    objects.append(point(len(objects) + 1, name, 'container', xy, [('loot', loot), ('look', look), ('side', side), ('glint', glint)]))
 for name, label, r in ROOMS:
     objects.append(point(len(objects) + 1, name, 'room', r[:2], [('label', label)], size=r[2:]))
 for name, xy, text, glint in INSPECT:

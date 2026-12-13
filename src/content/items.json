@@ -1,7 +1,16 @@
 [
-  { "id": "scrap_pipe", "name": "Ржавая труба", "category": "scrap", "maxStack": 10 },
-  { "id": "scrap_plank", "name": "Доска", "category": "scrap", "maxStack": 10 },
-  { "id": "part_wires", "name": "Провода", "category": "parts", "maxStack": 5 },
-  { "id": "part_board", "name": "Плата", "category": "parts", "maxStack": 5 },
-  { "id": "valuable_medkit", "name": "Аптечка", "category": "valuable", "maxStack": 3 }
+  { "id": "scrap_pipe", "name": "Ржавая труба", "category": "scrap", "maxStack": 5, "desc": "Кусок водопроводной трубы. Тяжёлый. Пригодится для верстака... или как дубинка." },
+  { "id": "scrap_plank", "name": "Доска", "category": "scrap", "maxStack": 10, "desc": "Сухая доска. Дрова для камина или материал для починки." },
+  { "id": "scrap_cloth", "name": "Тряпки", "category": "scrap", "maxStack": 10, "desc": "Старая ткань. Перевязать, утеплить, заткнуть щель." },
+  { "id": "scrap_nails", "name": "Гвозди", "category": "scrap", "maxStack": 20, "desc": "Горсть гнутых гвоздей. Если выпрямить, ещё послужат." },
+  { "id": "scrap_tape", "name": "Изолента", "category": "scrap", "maxStack": 5, "desc": "Синяя изолента. Чинит почти всё." },
+  { "id": "part_wires", "name": "Провода", "category": "parts", "maxStack": 10, "desc": "Моток медного провода в оплётке." },
+  { "id": "part_board", "name": "Плата", "category": "parts", "maxStack": 5, "desc": "Электронная плата. Часть дорожек ещё целы." },
+  { "id": "part_battery", "name": "Батарейка", "category": "parts", "maxStack": 6, "desc": "Круглая батарейка. Немного заряда ещё осталось." },
+  { "id": "part_tube", "name": "Радиолампа", "category": "parts", "maxStack": 3, "rarity": "rare", "desc": "Целая стеклянная радиолампа. Как раз таких не хватает в радио." },
+  { "id": "valuable_medkit", "name": "Аптечка", "category": "valuable", "maxStack": 3, "rarity": "rare", "desc": "Армейская аптечка. Почти полная. Медсестра знает, как ей пользоваться." },
+  { "id": "valuable_bandage", "name": "Бинт", "category": "valuable", "maxStack": 5, "desc": "Стерильный бинт в бумажной упаковке." },
+  { "id": "valuable_can", "name": "Консервы", "category": "valuable", "maxStack": 5, "desc": "Банка тушёнки. Срок годности стёрся." },
+  { "id": "valuable_matches", "name": "Спички", "category": "valuable", "maxStack": 5, "desc": "Коробок спичек. Сухие. Хватит, чтобы разжечь камин." },
+  { "id": "basement_key", "name": "Ключ от подвала", "category": "quest", "maxStack": 1, "desc": "Маленький ключ в синей изоленте. Мы прятали его в трубе." }
 ]

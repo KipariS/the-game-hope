@@ -1,6 +1,6 @@
 // Guards the JSON content: a typo in items.json fails the build instead of the game.
 import { describe, expect, it } from 'vitest';
-import { items, note, noteIds, t } from './index';
+import { items, lootTables, note, noteIds, t } from './index';
 import startLevel from '../assets/levels/start.json';
 import { parseTiledLevel, type TiledMap } from '../core/platformer/level';
 
@@ -12,9 +12,29 @@ describe('content', () => {
 
   it('uses only known categories and positive stacks', () => {
     for (const item of items) {
-      expect(['scrap', 'parts', 'valuable']).toContain(item.category);
+      expect(['scrap', 'parts', 'valuable', 'quest']).toContain(item.category);
       expect(item.maxStack).toBeGreaterThan(0);
     }
+  });
+
+  it('has loot tables that name only real items', () => {
+    const ids = new Set(items.map((i) => i.id));
+    for (const [name, table] of Object.entries(lootTables)) {
+      const entries = [...(table.always ?? []), ...(table.pool ?? [])];
+      expect(entries.length, name).toBeGreaterThan(0);
+      for (const e of entries) expect(ids, `${name}: ${e.item}`).toContain(e.item);
+      for (const e of entries) expect(items.find((i) => i.id === e.item)!.category, `${name}: ${e.item}`).not.toBe('quest');
+    }
+  });
+
+  it('puts crates in the start level: one in the house, one in the street, with real loot tables', () => {
+    const level = parseTiledLevel(startLevel as TiledMap);
+    const crates = level.objects.filter((o) => o.type === 'container');
+    expect(crates.map((c) => c.props.side).sort()).toEqual(['inside', 'outside']);
+    for (const c of crates) expect(Object.keys(lootTables)).toContain(c.props.loot);
+    // the key that opens the hatch is a real item
+    const hatch = level.objects.find((o) => o.type === 'hatch')!;
+    expect(items.map((i) => i.id)).toContain(hatch.props.key);
   });
 
   it('has a game title string', () => {
