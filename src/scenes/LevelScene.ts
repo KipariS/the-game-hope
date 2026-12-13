@@ -1,11 +1,13 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, UI_SCALE } from '../config';
-import { note, t } from '../content';
+import { items, lootTables, note, t } from '../content';
 import heroParams from '../content/hero.json';
 import { Hero, type HeroInput, type HeroState } from '../core/platformer/hero';
 import { parseTiledLevel, rectContains, type LevelGrid, type LevelObject, type Rect, type TiledMap } from '../core/platformer/level';
 import { Rooms, type RoomLook } from '../core/platformer/rooms';
 import { services } from '../services';
+import { DEFAULT_SEARCH_TIME, LootState, type Container } from '../core/loot';
+import type { Inventory } from '../core/inventory';
 import startLevel from '../assets/levels/start.json';
 import worldUrl from '../assets/levels/start/world.png';
 import skyUrl from '../assets/levels/start/sky.png';
@@ -18,23 +20,29 @@ import hatchUrl from '../assets/levels/start/hatch.png';
 import { createSparkleTextures, parseGlint, Sparkle } from './art/sparkle';
 import { createHeroineAnims, HEROINE, playHeroine, playHeroineScene, preloadHeroine } from './art/heroineSprites';
 import { TouchControls } from './ui/TouchControls';
+import { InventoryPanel, preloadItemIcons } from './ui/InventoryPanel';
+import { BackpackHud } from './ui/BackpackHud';
+
+// Crate sprites: src/assets/sprites/containers/<look>_closed.png and <look>_open.png (tools/art/make_items.py).
+const crateUrls = import.meta.glob('../assets/sprites/containers/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 
 const FONT = 'monospace';
 /** Game rules run at a fixed 60 steps per second, whatever the screen refresh rate. */
 const STEP = 1 / 60;
 
-type Keys = Record<'left' | 'right' | 'up' | 'down' | 'a' | 'd' | 'w' | 's' | 'space' | 'r' | 'g' | 'e' | 'esc', Phaser.Input.Keyboard.Key>;
+type Keys = Record<'left' | 'right' | 'up' | 'down' | 'a' | 'd' | 'w' | 's' | 'space' | 'r' | 'g' | 'e' | 'esc' | 'i' | 'tab' | 'enter', Phaser.Input.Keyboard.Key>;
 
 /**
  * What the player is doing. `asleep` and `waking` are the opening: the heroine lies by the door,
  * comes to and gets up; only then the controls work. `reading` = a note is open, the hero stands still.
+ * `searching` = she is going through a crate (moving cancels it); `inventory` = the backpack / crate window is open.
  */
-type Mode = 'asleep' | 'waking' | 'play' | 'reading';
+type Mode = 'asleep' | 'waking' | 'play' | 'reading' | 'searching' | 'inventory';
 
 /** The parallax strips are drawn so that this many px of them stay above the ground line. */
 const SKYLINE_LIFT = 32;
 /** How close (px, hitbox center to the thing) the heroine must be to read a note / use a door / look at something. */
-const REACH = { note: 48, door: 30, inspect: 30, pickup: 30, hatch: 30 } as const;
+const REACH = { note: 48, door: 30, inspect: 30, pickup: 30, hatch: 30, container: 44 } as const;
 /** How dark a room is: the one she is in is open, rooms she has seen stay dim, the rest is pitch dark. */
 const COVER_ALPHA: Record<RoomLook, number> = { lit: 0, seen: 0.72, dark: 1 };
 const COVER_COLOR = 0x140c12;
@@ -55,11 +63,13 @@ interface Usable {
   /** The little glint that says "you can press E here". It stops once she has used the thing. */
   sparkle?: Sparkle;
   used: boolean;
-  /** The thing lying in the world (a note, the key), if it is drawn. */
+  /** The thing lying in the world (a note, the key, a crate), if it is drawn. */
   sprite?: Phaser.GameObjects.Image;
+  /** A crate: its contents (kept in `loot`, so they can be saved). */
+  container?: Container;
 }
-type UsableKind = 'note' | 'door' | 'inspect' | 'pickup' | 'hatch';
-const USABLE_KINDS: readonly string[] = ['note', 'door', 'inspect', 'pickup', 'hatch'];
+type UsableKind = 'note' | 'door' | 'inspect' | 'pickup' | 'hatch' | 'container';
+const USABLE_KINDS: readonly string[] = ['note', 'door', 'inspect', 'pickup', 'hatch', 'container'];
 /** Seconds the heroine stays out cold before she comes to on her own. */
 const ASLEEP_FOR = 3.2;
 
@@ -106,9 +116,12 @@ export class LevelScene extends Phaser.Scene {
   private inside = false;
   private hatchOpen = false;
   private hatchLid?: Phaser.GameObjects.Image;
-  /** What she carries: item ids (for now only the basement key). */
-  private items = new Set<string>();
-  private itemIcons = new Map<string, Phaser.GameObjects.Image>();
+  /** What she carries and what lies in the crates. Plain data inside: the save system stores `loot.toJSON()`. */
+  loot = new LootState(items);
+  private hud!: BackpackHud;
+  private inventory?: InventoryPanel;
+  /** The crate being searched: progress in seconds and the little bar over it. */
+  private search?: { u: Usable; time: number; total: number; bar: Phaser.GameObjects.Graphics };
 
   constructor() {
     super('Level');
@@ -122,6 +135,8 @@ export class LevelScene extends Phaser.Scene {
     this.load.image('level-facade', facadeUrl);
     this.load.image('level-basement', basementUrl);
     this.load.image('hatch-lid', hatchUrl);
+    for (const [path, url] of Object.entries(crateUrls)) this.load.image('crate-' + path.split('/').pop()!.replace('.png', ''), url);
+    preloadItemIcons(this);
     preloadHeroine(this);
   }
 
@@ -136,8 +151,9 @@ export class LevelScene extends Phaser.Scene {
     this.caption = undefined;
     this.inside = false;
     this.hatchOpen = false;
-    this.items = new Set();
-    this.itemIcons = new Map();
+    this.loot = new LootState(items);
+    this.inventory = undefined;
+    this.search = undefined;
 
     // Back to front: sky, far city, near city, the painted level (collisions are an invisible grid).
     this.add.image(0, 0, 'level-sky').setOrigin(0).setScrollFactor(0);
@@ -154,6 +170,8 @@ export class LevelScene extends Phaser.Scene {
     this.sprite = this.add.sprite(0, 0, HEROINE.texture, 0).setOrigin(0.5, 1).setDepth(DEPTH.hero);
     this.syncSprite();
     this.addAsh();
+    this.hud = new BackpackHud(this, this.loot.bag, () => this.openInventory(), t(this.touch || TouchControls.wanted(this) ? '' : 'inv.hudHint'));
+    this.hud.hide(); // shows up when the controls hint fades (or with the first find)
     this.prompt = this.add
       .text(0, 0, '', { fontFamily: FONT, fontSize: `${Math.round(7 * UI_SCALE)}px`, color: '#e8d9b0', backgroundColor: '#0b0d12aa', padding: { x: 8, y: 4 } })
       .setOrigin(0.5, 1)
@@ -176,10 +194,10 @@ export class LevelScene extends Phaser.Scene {
     this.keys = kb.addKeys({
       left: K.LEFT, right: K.RIGHT, up: K.UP, down: K.DOWN,
       a: K.A, d: K.D, w: K.W, s: K.S,
-      space: K.SPACE, r: K.R, g: K.G, e: K.E, esc: K.ESC,
+      space: K.SPACE, r: K.R, g: K.G, e: K.E, esc: K.ESC, i: K.I, tab: K.TAB, enter: K.ENTER,
     }) as Keys;
-    // Stop arrows and Space from scrolling the page around the game.
-    kb.addCapture([K.LEFT, K.RIGHT, K.UP, K.DOWN, K.SPACE]);
+    // Stop arrows, Space and Tab from scrolling the page / moving focus away from the game.
+    kb.addCapture([K.LEFT, K.RIGHT, K.UP, K.DOWN, K.SPACE, K.TAB]);
 
     this.touch = TouchControls.wanted(this) ? new TouchControls(this) : undefined;
     if (this.mode === 'asleep') {
@@ -306,6 +324,11 @@ export class LevelScene extends Phaser.Scene {
       const u: Usable = { obj, kind, side, used: false, inBasement: !!basement && rectContains(basement, obj.x, obj.y - 1) };
       if (kind === 'note') u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), 'note').setOrigin(0.5, 1).setDepth(depth);
       if (kind === 'pickup') u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), 'key').setOrigin(0.5, 1).setDepth(depth);
+      if (kind === 'container') {
+        const table = lootTables[obj.props.loot ?? ''] ?? {};
+        u.container = this.loot.containers.add(obj.name, table);
+        u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), this.crateTexture(obj, false)).setOrigin(0.5, 1).setDepth(depth);
+      }
       // the sparkle: on the thing itself; notes and the key glint on their top, the door on its knob
       const fallback = kind === 'note' ? 'wall:5,-6' : kind === 'pickup' ? 'wall:-3,-4' : undefined;
       const glint = parseGlint(obj.props.glint ?? fallback, 'floor');
@@ -334,6 +357,7 @@ export class LevelScene extends Phaser.Scene {
       for (const u of this.usables) {
         if (u.side !== 'both' && (u.side === 'inside') !== this.inside) continue;
         if ((u.kind === 'pickup' || u.kind === 'hatch') && u.used) continue; // taken / already open
+        if (u.kind === 'container' && u.inBasement && !this.hatchOpen) continue;
         const dist = Math.abs(u.obj.x - hero.centerX);
         if (dist < REACH[u.kind] && Math.abs(u.obj.y - hero.bottom) < 24 && dist < bestDist) {
           best = u;
@@ -349,7 +373,8 @@ export class LevelScene extends Phaser.Scene {
       best.kind === 'door' ? (this.inside ? 'door.exit' : 'door.enter')
       : best.kind === 'note' ? 'note.prompt'
       : best.kind === 'pickup' ? 'pickup.prompt'
-      : best.kind === 'hatch' && this.items.has(best.obj.props.key ?? '') ? 'hatch.prompt'
+      : best.kind === 'hatch' && this.loot.bag.has(best.obj.props.key ?? '') ? 'hatch.prompt'
+      : best.kind === 'container' ? (best.container?.searched ? 'crate.open' : 'crate.search')
       : 'inspect.prompt';
     this.prompt.setText(t(key + touch));
     this.prompt.setPosition(Math.round(best.obj.x), Math.round(best.obj.y - 84));
@@ -364,44 +389,158 @@ export class LevelScene extends Phaser.Scene {
     else if (u.kind === 'door') this.setInside(!this.inside);
     else if (u.kind === 'pickup') this.pickUp(u);
     else if (u.kind === 'hatch') this.tryHatch(u);
+    else if (u.kind === 'container') this.startSearch(u);
     else this.say(t(u.obj.props.text ?? ''));
   }
 
   /** Takes the thing: it flies up to her and its icon appears in the corner of the screen. */
   private pickUp(u: Usable): void {
     const item = u.obj.props.item ?? u.obj.name;
-    this.items.add(item);
+    if (this.loot.bag.add(item, 1) > 0) {
+      u.used = false;
+      this.say(t('inv.full'));
+      return;
+    }
     const sprite = u.sprite;
     if (sprite) {
       this.tweens.add({ targets: sprite, y: sprite.y - 30, alpha: 0, duration: 400, ease: 'Sine.easeOut', onComplete: () => sprite.destroy() });
     }
     u.sparkle?.destroy();
     u.sparkle = undefined;
-    const icon = this.add
-      .image(24 * UI_SCALE, 24 * UI_SCALE, 'key')
-      .setScale(UI_SCALE * 1.5)
-      .setScrollFactor(0)
-      .setDepth(10)
-      .setAlpha(0);
-    this.tweens.add({ targets: icon, alpha: 1, duration: 300 });
-    this.itemIcons.set(item, icon);
+    this.hud.toast(item, 1);
     this.say(t(u.obj.props.text ?? ''));
     services.analytics.track('item_pickup', { item });
+  }
+
+  private crateTexture(obj: LevelObject, open: boolean): string {
+    const look = obj.props.look ?? 'woodbox';
+    const key = `crate-${look}_${open ? 'open' : 'closed'}`;
+    return this.textures.exists(key) ? key : `crate-woodbox_${open ? 'open' : 'closed'}`;
+  }
+
+  /**
+   * E at a crate. The first time she searches it: she kneels, a bar fills over the crate (moving cancels it),
+   * then the lid flips open and the search window shows what was inside. Later the crate just opens: it is a stash.
+   */
+  private startSearch(u: Usable): void {
+    const c = u.container;
+    if (!c) return;
+    if (c.searched) {
+      this.openLoot(u);
+      return;
+    }
+    u.used = false; // the sparkle stays until the search is done
+    this.mode = 'searching';
+    this.hero.vx = 0;
+    this.hero.facing = u.obj.x >= this.hero.centerX ? 1 : -1; // turns to the crate
+    this.prompt.setVisible(false);
+    const bar = this.add.graphics().setDepth(9);
+    this.search = { u, time: 0, total: c.table.searchTime ?? DEFAULT_SEARCH_TIME, bar };
+    this.drawSearchBar();
+    services.analytics.track('crate_search_start', { crate: u.obj.name });
+  }
+
+  private updateSearch(dt: number): void {
+    const s = this.search;
+    if (!s) return;
+    const i = this.readInput();
+    if (i.left || i.right || i.up || i.jump) {
+      this.cancelSearch();
+      return;
+    }
+    s.time += dt;
+    this.drawSearchBar();
+    // the crate rattles a little while she rummages in it
+    const sprite = s.u.sprite;
+    if (sprite) sprite.x = Math.round(s.u.obj.x) + (Math.floor(s.time * 14) % 3 === 0 ? 1 : 0);
+    if (s.time >= s.total) this.finishSearch();
+  }
+
+  private drawSearchBar(): void {
+    const s = this.search;
+    if (!s) return;
+    const w = 56;
+    const x = Math.round(s.u.obj.x - w / 2);
+    const y = Math.round(s.u.obj.y - 54);
+    const g = s.bar.clear();
+    g.fillStyle(0x0b0d12, 0.8).fillRect(x - 3, y - 3, w + 6, 12);
+    g.fillStyle(0x4f3f3a, 1).fillRect(x, y, w, 6);
+    g.fillStyle(0xf6c66b, 1).fillRect(x, y, Math.round((w * Math.min(s.time, s.total)) / s.total), 6);
+  }
+
+  private cancelSearch(): void {
+    const s = this.search;
+    if (!s) return;
+    s.bar.destroy();
+    if (s.u.sprite) s.u.sprite.x = Math.round(s.u.obj.x);
+    this.search = undefined;
+    this.mode = 'play';
+  }
+
+  private finishSearch(): void {
+    const s = this.search!;
+    const u = s.u;
+    this.cancelSearch();
+    u.container!.search(Math.random);
+    u.used = true;
+    u.sparkle?.destroy();
+    u.sparkle = undefined;
+    const sprite = u.sprite;
+    if (sprite) {
+      sprite.setTexture(this.crateTexture(u.obj, true));
+      this.tweens.add({ targets: sprite, scaleY: 1.06, duration: 80, yoyo: true });
+    }
+    services.analytics.track('crate_searched', { crate: u.obj.name, items: u.container!.inventory.toJSON().slots.filter(Boolean) });
+    this.mode = 'inventory'; // nothing moves during the short pause before the window opens
+    this.time.delayedCall(180, () => this.openLoot(u));
+  }
+
+  /** The search window: the crate on the left, the backpack on the right. */
+  private openLoot(u: Usable): void {
+    const c = u.container;
+    if (!c) return;
+    this.openPanel({ inventory: c.inventory, title: t(`crate.title.${u.obj.props.look ?? 'woodbox'}`) });
+  }
+
+  /** I / Tab or a click on the backpack in the corner. */
+  private openInventory(): void {
+    if (this.mode !== 'play') return;
+    this.openPanel();
+  }
+
+  private openPanel(crate?: { inventory: Inventory; title: string }): void {
+    this.mode = 'inventory';
+    this.hero.vx = 0;
+    this.prompt.setVisible(false);
+    this.inventory = new InventoryPanel(this, {
+      bag: this.loot.bag,
+      crate,
+      touch: !!this.touch,
+      onTaken: (item, count) => {
+        this.hud.toast(item, count);
+        services.analytics.track('item_take', { item, count });
+      },
+      onChange: () => this.hud.refresh(),
+      onClose: () => {
+        this.inventory = undefined;
+        this.hud.refresh();
+        // back to play on the next frame, so the closing key does not also act in the world
+        this.time.delayedCall(0, () => (this.mode = 'play'));
+      },
+    });
   }
 
   /** The hatch: without the key it is just locked; with it, the padlock comes off and the ladder down opens. */
   private tryHatch(u: Usable): void {
     const key = u.obj.props.key ?? '';
     if (this.hatchOpen) return;
-    if (!this.items.has(key)) {
+    if (!this.loot.bag.has(key)) {
       u.used = false; // still worth a look later: keep the sparkle
       this.say(t(u.obj.props.text ?? ''));
       return;
     }
-    this.items.delete(key);
-    const icon = this.itemIcons.get(key);
-    if (icon) this.tweens.add({ targets: icon, alpha: 0, duration: 400, onComplete: () => icon.destroy() });
-    this.itemIcons.delete(key);
+    this.loot.bag.remove(key, 1);
+    this.hud.refresh();
     this.hatchOpen = true;
     u.sparkle?.destroy();
     u.sparkle = undefined;
@@ -526,9 +665,17 @@ export class LevelScene extends Phaser.Scene {
 
   update(_time: number, deltaMs: number): void {
     const k = this.keys;
+    const J = Phaser.Input.Keyboard.JustDown;
     if (this.mode === 'reading') {
-      if (Phaser.Input.Keyboard.JustDown(k.esc) || Phaser.Input.Keyboard.JustDown(k.e)) this.closeNote();
-    } else if (Phaser.Input.Keyboard.JustDown(k.esc)) {
+      if (J(k.esc) || J(k.e)) this.closeNote();
+    } else if (this.mode === 'inventory') {
+      this.inventory?.handleKeys({
+        left: J(k.left) || J(k.a), right: J(k.right) || J(k.d), up: J(k.up) || J(k.w), down: J(k.down) || J(k.s),
+        act: J(k.space) || J(k.enter), takeAll: J(k.e), close: J(k.esc) || J(k.tab) || J(k.i),
+      });
+    } else if (J(k.esc) && this.mode === 'searching') {
+      this.cancelSearch();
+    } else if (J(k.esc)) {
       this.scene.start('Title');
       return;
     }
@@ -539,7 +686,9 @@ export class LevelScene extends Phaser.Scene {
         this.setInside(false, true);
       }
       if (Phaser.Input.Keyboard.JustDown(k.e)) this.use();
+      if (J(k.i) || J(k.tab)) this.openInventory();
     }
+    if (this.mode === 'searching') this.updateSearch(deltaMs / 1000);
     if (this.mode === 'asleep') {
       this.asleepTime += deltaMs / 1000;
       if (this.asleepTime > ASLEEP_FOR) this.wakeUp();
@@ -592,7 +741,8 @@ export class LevelScene extends Phaser.Scene {
     this.sprite.setPosition(Math.round(hero.centerX + HEROINE.bodyOffsetX * hero.facing), Math.round(hero.bottom));
     this.sprite.setFlipX(hero.facing < 0);
     if (this.mode === 'asleep' || this.mode === 'waking') return; // a story animation is playing
-    const state: HeroState = hero.state;
+    // kneeling while she goes through a crate
+    const state: HeroState = this.mode === 'searching' ? 'crouch' : hero.state;
     playHeroine(this.sprite, state, Math.abs(hero.vx));
     // On a ladder the animation only moves while the hero moves.
     if (state === 'climb') {
@@ -615,7 +765,15 @@ export class LevelScene extends Phaser.Scene {
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
       .setDepth(10);
-    this.tweens.add({ targets: hint, alpha: 0, delay: 9000, duration: 1500 });
+    // the backpack in the corner appears once the hint is gone (it sits in the same place)
+    this.hud.hide();
+    const fade = this.tweens.add({ targets: hint, alpha: 0, delay: 9000, duration: 1500, onComplete: () => this.hud.show() });
+    // the first find shows the backpack at once: the hint makes room
+    this.hud.onShow = () => {
+      if (!hint.active || hint.alpha === 0) return;
+      fade.stop();
+      this.tweens.add({ targets: hint, alpha: 0, duration: 250 });
+    };
   }
 
   /** G shows the invisible collision grid: handy when editing a level in Tiled. */

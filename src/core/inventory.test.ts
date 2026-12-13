@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Inventory } from './inventory';
+import { Inventory, moveStack } from './inventory';
 import type { ItemDef } from './types';
 
 const defs: ItemDef[] = [
@@ -36,5 +36,67 @@ describe('Inventory', () => {
 
   it('rejects unknown items', () => {
     expect(() => new Inventory(defs).add('nope', 1)).toThrow();
+  });
+});
+
+describe('moveStack', () => {
+  const all: ItemDef[] = [...defs, { id: 'key', name: 'Key', category: 'quest', maxStack: 1 }];
+  const crate = () => new Inventory(all, 6, { accepts: (d) => d.category !== 'quest' });
+
+  it('takes a whole stack from a crate into the backpack', () => {
+    const box = crate();
+    const bag = new Inventory(all);
+    box.add('pipe', 4);
+    expect(moveStack(box, 0, bag)).toBe(4);
+    expect(box.isEmpty).toBe(true);
+    expect(bag.count('pipe')).toBe(4);
+  });
+
+  it('leaves what does not fit in the crate', () => {
+    const box = crate();
+    const bag = new Inventory(all, 1);
+    bag.add('pipe', 8);
+    box.add('pipe', 5);
+    expect(moveStack(box, 0, bag)).toBe(2);
+    expect(box.count('pipe')).toBe(3);
+  });
+
+  it('drops onto an empty slot, merges the same item and swaps a different one', () => {
+    const bag = new Inventory(all);
+    bag.add('pipe', 3);
+    bag.slots[5] = { itemId: 'pipe', count: 9 };
+    bag.slots[2] = { itemId: 'medkit', count: 1 };
+    expect(moveStack(bag, 0, bag, 7)).toBe(3); // empty slot
+    expect(bag.slots[7]).toEqual({ itemId: 'pipe', count: 3 });
+    expect(moveStack(bag, 7, bag, 5)).toBe(1); // merge up to 10
+    expect(bag.slots[5]!.count).toBe(10);
+    expect(bag.slots[7]!.count).toBe(2);
+    expect(moveStack(bag, 2, bag, 7)).toBe(1); // swap
+    expect(bag.slots[7]!.itemId).toBe('medkit');
+    expect(bag.slots[2]!.itemId).toBe('pipe');
+  });
+
+  it('never puts a story item into a crate, not even by swapping', () => {
+    const box = crate();
+    const bag = new Inventory(all);
+    bag.add('key', 1);
+    box.add('pipe', 1);
+    expect(moveStack(bag, 0, box)).toBe(0);
+    expect(moveStack(bag, 0, box, 3)).toBe(0);
+    expect(moveStack(box, 0, bag, 0)).toBe(0); // would send the key into the crate
+    expect(bag.count('key')).toBe(1);
+  });
+
+  it('saves and loads, dropping unknown items', () => {
+    const bag = new Inventory(all);
+    bag.add('pipe', 12);
+    bag.add('medkit', 1);
+    const data = JSON.parse(JSON.stringify(bag.toJSON()));
+    data.slots[5] = { itemId: 'removed_item', count: 2 };
+    const back = new Inventory(all).load(data);
+    expect(back.count('pipe')).toBe(12);
+    expect(back.count('medkit')).toBe(1);
+    expect(back.usedSlots).toBe(3);
+    expect(back.totals()).toEqual({ scrap: 12, valuable: 1 });
   });
 });

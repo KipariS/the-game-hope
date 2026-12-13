@@ -13025,6 +13025,74 @@
     },
     {
      "id": 10,
+     "name": "firewood_box",
+     "type": "container",
+     "x": 1984,
+     "y": 704,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true,
+     "properties": [
+      {
+       "name": "loot",
+       "type": "string",
+       "value": "firewood_box"
+      },
+      {
+       "name": "look",
+       "type": "string",
+       "value": "woodbox"
+      },
+      {
+       "name": "side",
+       "type": "string",
+       "value": "inside"
+      },
+      {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:-11,-27"
+      }
+     ]
+    },
+    {
+     "id": 11,
+     "name": "street_crate",
+     "type": "container",
+     "x": 784,
+     "y": 672,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true,
+     "properties": [
+      {
+       "name": "loot",
+       "type": "string",
+       "value": "street_crate"
+      },
+      {
+       "name": "look",
+       "type": "string",
+       "value": "army"
+      },
+      {
+       "name": "side",
+       "type": "string",
+       "value": "outside"
+      },
+      {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:-14,-25"
+      }
+     ]
+    },
+    {
+     "id": 12,
      "name": "living",
      "type": "room",
      "x": 1856,
@@ -13042,7 +13110,7 @@
      ]
     },
     {
-     "id": 11,
+     "id": 13,
      "name": "hall",
      "type": "room",
      "x": 2176,
@@ -13060,7 +13128,7 @@
      ]
     },
     {
-     "id": 12,
+     "id": 14,
      "name": "kitchen",
      "type": "room",
      "x": 2400,
@@ -13078,7 +13146,7 @@
      ]
     },
     {
-     "id": 13,
+     "id": 15,
      "name": "kids",
      "type": "room",
      "x": 1856,
@@ -13096,7 +13164,7 @@
      ]
     },
     {
-     "id": 14,
+     "id": 16,
      "name": "landing",
      "type": "room",
      "x": 2176,
@@ -13114,7 +13182,7 @@
      ]
     },
     {
-     "id": 15,
+     "id": 17,
      "name": "bedroom",
      "type": "room",
      "x": 2400,
@@ -13132,7 +13200,7 @@
      ]
     },
     {
-     "id": 16,
+     "id": 18,
      "name": "boiler",
      "type": "room",
      "x": 1856,
@@ -13150,7 +13218,7 @@
      ]
     },
     {
-     "id": 17,
+     "id": 19,
      "name": "cellar",
      "type": "room",
      "x": 2176,
@@ -13168,7 +13236,7 @@
      ]
     },
     {
-     "id": 18,
+     "id": 20,
      "name": "fireplace",
      "type": "inspect",
      "x": 1904,
@@ -13197,7 +13265,7 @@
      ]
     },
     {
-     "id": 19,
+     "id": 21,
      "name": "marks",
      "type": "inspect",
      "x": 2384,
@@ -13226,7 +13294,7 @@
      ]
     },
     {
-     "id": 20,
+     "id": 22,
      "name": "bowl",
      "type": "inspect",
      "x": 2424,
@@ -13255,7 +13323,7 @@
      ]
     },
     {
-     "id": 21,
+     "id": 23,
      "name": "photo",
      "type": "inspect",
      "x": 2512,
@@ -13284,7 +13352,7 @@
      ]
     },
     {
-     "id": 22,
+     "id": 24,
      "name": "window",
      "type": "inspect",
      "x": 2000,
@@ -13313,7 +13381,7 @@
      ]
     },
     {
-     "id": 23,
+     "id": 25,
      "name": "stove",
      "type": "inspect",
      "x": 1904,
@@ -13342,7 +13410,7 @@
      ]
     },
     {
-     "id": 24,
+     "id": 26,
      "name": "radio",
      "type": "inspect",
      "x": 2320,
@@ -13371,7 +13439,7 @@
      ]
     },
     {
-     "id": 25,
+     "id": 27,
      "name": "jars",
      "type": "inspect",
      "x": 2528,

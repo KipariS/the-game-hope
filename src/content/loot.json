@@ -1,0 +1,36 @@
+{
+  "_doc": "Loot tables for crates. `always` is always inside; `rolls` = how many random picks from `pool` (by `weight`). count: a number or [min, max]. slots: room in the crate. searchTime: seconds to search. A crate in the level names its table in the `loot` property.",
+  "firewood_box": {
+    "slots": 6,
+    "searchTime": 1.0,
+    "always": [
+      { "item": "scrap_plank", "count": [2, 3] },
+      { "item": "valuable_matches", "count": 1 }
+    ],
+    "rolls": [1, 2],
+    "pool": [
+      { "item": "scrap_cloth", "count": [1, 2], "weight": 4 },
+      { "item": "scrap_nails", "count": [3, 6], "weight": 3 },
+      { "item": "valuable_can", "count": 1, "weight": 2 },
+      { "item": "valuable_bandage", "count": 1, "weight": 1 }
+    ]
+  },
+  "street_crate": {
+    "slots": 6,
+    "searchTime": 1.6,
+    "always": [
+      { "item": "scrap_pipe", "count": 1 }
+    ],
+    "rolls": [2, 4],
+    "pool": [
+      { "item": "scrap_nails", "count": [2, 5], "weight": 4 },
+      { "item": "scrap_tape", "count": 1, "weight": 3 },
+      { "item": "part_wires", "count": [1, 2], "weight": 4 },
+      { "item": "part_board", "count": 1, "weight": 2 },
+      { "item": "part_battery", "count": [1, 2], "weight": 2 },
+      { "item": "part_tube", "count": 1, "weight": 1 },
+      { "item": "valuable_bandage", "count": 1, "weight": 2 },
+      { "item": "valuable_medkit", "count": 1, "weight": 1 }
+    ]
+  }
+}
