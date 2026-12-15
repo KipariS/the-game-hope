@@ -213,9 +213,12 @@ HEARTHS = [
     ('stove', (FIREPLACE_X, FLOORB), [('fuel', 'scrap_plank'), ('igniter', 'valuable_matches'), ('dirty', 'shovel'),
                                       ('glint', 'wall:9,-30'), ('text', 'hearth.stove')]),
 ]
-# the chimney on the right slope of the roof (same sums as the roof in tools/art/bake_level.py)
+# the chimney stands right above the fireplace (and the stove under it), on the left slope of the roof.
+# The point is the top of its cap: the smoke rises from there, and tools/art/bake_level.py draws the chimney under it.
 _rx0, _rx1 = (HX - 1) * T, (HX2 + 2) * T
-CHIMNEY = ((_rx0 + _rx1) // 2 + ((_rx1 - (_rx0 + _rx1) // 2) // 2) - 10 + 15, (ROOF - 4) * T - 28)
+_peak, _ry0, _ry1 = (_rx0 + _rx1) // 2, (ROOF - 4) * T, ROOF * T
+_slope_y = lambda x: _ry0 + (_ry1 - _ry0) * abs(x - _peak) / (_peak - _rx0)   # same sums as the roof there
+CHIMNEY = (FIREPLACE_X, int(_slope_y(FIREPLACE_X + 15)) - 80 - 6)
 
 # ---- road to the hospital ----
 ROAD = rect(ROAD0 - 2, 6, W - 1, GROUND_TOP)          # down to the ground row, so the asphalt can sink into it
@@ -284,8 +287,11 @@ for name, xy, props in DOGS:
     objects.append(point(len(objects) + 1, name, 'dog', xy, props))
 for name, label, r in ROOMS:
     objects.append(point(len(objects) + 1, name, 'room', r[:2], [('label', label)], size=r[2:]))
+# `ask` = what looking at it asks the player: at the family photo Нора remembers the dog's name (the player types it)
+ASK = {'photo': 'dogName'}
 for name, xy, text, glint in INSPECT:
-    objects.append(point(len(objects) + 1, name, 'inspect', xy, [('text', text), ('glint', glint), ('side', 'inside')]))
+    props = [('text', text), ('glint', glint), ('side', 'inside')] + ([('ask', ASK[name])] if name in ASK else [])
+    objects.append(point(len(objects) + 1, name, 'inspect', xy, props))
 for name, xy, text, glint in YARD_INSPECT:
     objects.append(point(len(objects) + 1, name, 'inspect', xy, [('text', text), ('glint', glint), ('side', 'outside')]))
 

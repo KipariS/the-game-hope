@@ -21889,8 +21889,8 @@
      "id": 17,
      "name": "chimney",
      "type": "chimney",
-     "x": 2469,
-     "y": 164,
+     "x": 1904,
+     "y": 197,
      "width": 0,
      "height": 0,
      "rotation": 0,
@@ -22436,6 +22436,11 @@
        "name": "side",
        "type": "string",
        "value": "inside"
+      },
+      {
+       "name": "ask",
+       "type": "string",
+       "value": "dogName"
       }
      ]
     },

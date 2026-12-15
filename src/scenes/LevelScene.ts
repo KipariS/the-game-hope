@@ -38,6 +38,8 @@ import { InventoryPanel, preloadItemIcons } from './ui/InventoryPanel';
 import { BackpackHud } from './ui/BackpackHud';
 import { ActionPrompt, SpeechBubble, showPlaceBanner } from './ui/Notices';
 import { ControlsPanel } from './ui/ControlsPanel';
+import { NamePrompt } from './ui/NamePrompt';
+import { cleanDogName, withDogName } from '../core/dogName';
 import type { Accent } from './ui/pixelUi';
 
 // Crate sprites: src/assets/sprites/containers/<look>_closed.png and <look>_open.png (tools/art/make_items.py).
@@ -55,7 +57,7 @@ type Keys = Record<'left' | 'right' | 'up' | 'down' | 'a' | 'd' | 'w' | 's' | 's
  * `searching` = she is going through a crate or working with a tool (moving cancels it); `inventory` = the backpack /
  * crate window is open. `down` = she passed out from her wounds: the screen goes dark and she comes to at the door.
  */
-type Mode = 'asleep' | 'waking' | 'play' | 'reading' | 'searching' | 'inventory' | 'down';
+type Mode = 'asleep' | 'waking' | 'play' | 'reading' | 'searching' | 'inventory' | 'down' | 'naming';
 
 /** The parallax strips are drawn so that this many px of them stay above the ground line. */
 const SKYLINE_LIFT = 32;
@@ -125,6 +127,8 @@ export class LevelScene extends Phaser.Scene {
   private ash: { sprite: Phaser.GameObjects.Rectangle; vx: number; vy: number; depth: number }[] = [];
   private lastScrollX = 0;
   private mode: Mode = 'play';
+  /** The family dog's name, once the player has typed it at the photo (saved in "world"). */
+  private dogName?: string;
   private asleepTime = 0;
   private usables: Usable[] = [];
   private prompt!: ActionPrompt;
@@ -492,8 +496,45 @@ export class LevelScene extends Phaser.Scene {
     else if (u.kind === 'hatch') this.tryHatch(u);
     else if (u.kind === 'container') this.startSearch(u);
     else if (u.kind === 'hearth') this.useHearth(u);
-    else this.say(t(u.obj.props.text ?? ''), u.obj);
+    else if (u.obj.props.ask === 'dogName' && !this.dogName) this.askDogName(u);
+    else this.say(this.inspectLine(u.obj.props.text ?? ''), u.obj);
     this.saver.save(true);
+  }
+
+  /** What she says looking at a thing. Once the dog has a name, lines that mention it use it ("<key>.named"). */
+  private inspectLine(key: string): string {
+    const named = `${key}.named`;
+    if (this.dogName && t(named) !== named) return withDogName(t(named), this.dogName);
+    return t(key);
+  }
+
+  /**
+   * E at the family photo, the first time: a window asks the dog's name. Remembered: she says it, it is saved
+   * and used from then on. "Later": the photo keeps glinting, she can come back to it.
+   */
+  private askDogName(u: Usable): void {
+    this.mode = 'naming';
+    this.hero.vx = 0;
+    this.prompt.hide();
+    this.caption?.destroy();
+    this.caption = undefined;
+    const back = () => this.time.delayedCall(0, () => (this.mode = 'play'));
+    new NamePrompt(this, {
+      touch: !!this.touch,
+      onName: (name) => {
+        this.dogName = name;
+        u.used = true;
+        back();
+        this.say(withDogName(t('dogname.remembered'), name), u.obj, 'rare');
+        this.saver.save(true);
+        services.analytics.track('dog_named', { length: name.length });
+      },
+      onLater: () => {
+        u.used = false;
+        back();
+        this.say(t('dogname.later.line'), u.obj);
+      },
+    });
   }
 
   /** Takes the thing: it flies up to her and its icon appears in the corner of the screen. */
@@ -1008,7 +1049,9 @@ export class LevelScene extends Phaser.Scene {
   update(_time: number, deltaMs: number): void {
     const k = this.keys;
     const J = Phaser.Input.Keyboard.JustDown;
-    if (this.mode === 'reading') {
+    if (this.mode === 'naming') {
+      // the name window reads the keyboard itself; nothing else acts meanwhile
+    } else if (this.mode === 'reading') {
       if (J(k.esc) || J(k.e)) this.closeNote();
     } else if (this.mode === 'inventory') {
       this.inventory?.handleKeys({
@@ -1023,7 +1066,7 @@ export class LevelScene extends Phaser.Scene {
       return;
     }
     if (Phaser.Input.Keyboard.JustDown(k.g)) this.toggleGrid();
-    if (J(k.h) && this.mode !== 'inventory') this.controls?.toggle();
+    if (J(k.h) && this.mode !== 'inventory' && this.mode !== 'naming') this.controls?.toggle();
     if (this.mode === 'play') {
       if (Phaser.Input.Keyboard.JustDown(k.r)) {
         this.hero.respawn();
@@ -1207,6 +1250,7 @@ export class LevelScene extends Phaser.Scene {
       hearths: Object.fromEntries(this.usables.filter((u) => u.hearth).map((u) => [u.obj.name, u.hearth!.state])),
       hp: this.health.hp,
       dogsGone: this.dogs.flatMap((d, i) => (d.dog.active ? [] : [String(i)])),
+      dogName: this.dogName,
     };
   }
 
@@ -1249,6 +1293,9 @@ export class LevelScene extends Phaser.Scene {
     }
     if (typeof w.hp === 'number' && w.hp > 0) this.health.reset(w.hp);
     this.healthHud.set(this.health.hp);
+    this.dogName = cleanDogName(w.dogName);
+    // a save from before the name window: the photo was looked at, but the dog has no name yet, so it glints again
+    if (!this.dogName) for (const u of this.usables) if (u.obj.props.ask === 'dogName') u.used = false;
     const gone = new Set(w.dogsGone ?? []);
     this.dogs.forEach((d, i) => gone.has(String(i)) && d.remove());
     // saves from before the backpack kept carried things here (only the basement key)

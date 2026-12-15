@@ -530,10 +530,13 @@ if roof_cells:
     d.line((wx, wy - 11, wx, wy + 11), fill=rgba('floor_s'), width=2)
     put(wx - 5, wy - 6, 'sky3'); put(wx - 6, wy - 5, 'sky3')
 
-    # chimney on the right slope, drawn before the roof so the slope covers its base
-    cx0 = peak_x + (rx1 - peak_x) // 2 - 10
+    # chimney right above the fireplace (the `chimney` point = top of its cap, where the smoke comes out),
+    # drawn before the roof so the slope covers its base
+    CHIM = next((o for o in next(lyr for lyr in level['layers'] if lyr['name'] == 'objects')['objects']
+                 if o.get('type') == 'chimney'), None)
+    cx0 = int(CHIM['x']) - 15 if CHIM else peak_x + (rx1 - peak_x) // 2 - 10
     cx1 = cx0 + 30
-    ctop = ry0 - 22
+    ctop = int(CHIM['y']) + 6 if CHIM else ry0 - 22
     brickwork(lambda x, y: cx0 <= x < cx1 and ctop <= y < slope_y(x) + 6, cx0, ctop, cx1, ry1, LIT, 19)
     d.rectangle((cx0 - 4, ctop - 6, cx1 + 3, ctop), fill=rgba('floor'), outline=rgba('outline'))
     d.line((cx0 - 3, ctop - 5, cx1 + 2, ctop - 5), fill=rgba('floor_h'))
@@ -544,7 +547,7 @@ if roof_cells:
             put(cx1, y, 'outline')
 
     # the two slopes: dark boards, shingle teeth on top, sunset rim light, outline
-    hole = (rx0 + 110, rx0 + 170)                          # a few shingles torn off on the left slope
+    hole = (rx0 + 300, rx0 + 352)                          # a few shingles torn off on the left slope
     for x in range(rx0 - 6, rx1 + 6):
         top = int(slope_y(x))
         teeth = 2 if (x // 9) % 2 else 0
@@ -689,25 +692,40 @@ for ty in range(1, GH):
             for _ in range(rr.randint(1, 4)):
                 rock(tx * T + rr.randint(0, T), ty * T - 1, rr.randint(2, 5), rr.randint(1, 3), keep=None)
 
-# utility pole and a sagging wire from the ruin
+# utility poles and sagging wires: from the house to a pole past the pipe, then pole to pole out towards the road.
+# Every wire ends on a crossarm (Ваня: a wire hanging in mid-air looked like a bug); the last pole only takes one in.
+def pole(px, height, lean):
+    """Draws a leaning wooden pole standing on the ground at px; returns where the wires hang on its crossarm."""
+    base = SURF[px] + 6
+    tp = (px + lean, max(40, base - height))
+    d.line((px, base, tp[0], tp[1]), fill=rgba('outline'), width=9)
+    d.line((px + 1, base, tp[0] + 1, tp[1]), fill=rgba('wood_d'), width=5)
+    d.line((px - 1, base, tp[0] - 1, tp[1]), fill=rgba('wood_s'), width=1)
+    d.line((tp[0] - 18, tp[1] + 14, tp[0] + 26, tp[1] + 20), fill=rgba('outline'), width=4)
+    return tp
+
+
+def wire(x0, y0, x1, y1, sag):
+    for x in range(x0, x1 + 1):
+        t = (x - x0) / max(1, x1 - x0)
+        put(x, int(y0 + t * (y1 - y0) + math.sin(t * math.pi) * sag), 'outline')
+
+
 outside = [x for x in range(min(W, OLD_W)) if not cell(BACK, x, SURF[x] - 4) and cell(WORLD, x, SURF[x]) == 'earth']
 if outside:
     pole_x = outside[int(len(outside) * .62)]
-    base = SURF[pole_x] + 6
-    top = (pole_x + 30, max(40, base - 380))
-    d.line((pole_x, base, top[0], top[1]), fill=rgba('outline'), width=9)
-    d.line((pole_x + 1, base, top[0] + 1, top[1]), fill=rgba('wood_d'), width=5)
-    d.line((pole_x - 1, base, top[0] - 1, top[1]), fill=rgba('wood_s'), width=1)
-    d.line((top[0] - 18, top[1] + 14, top[0] + 26, top[1] + 20), fill=rgba('outline'), width=4)
+    top = pole(pole_x, 380, 30)
     wall_x = max(xs) + T if xs else 0
     wy0 = (back_top.get(max(back_top)) if back_top else 200) + 30
-    for x in range(wall_x, top[0]):
-        t = (x - wall_x) / max(1, top[0] - wall_x)
-        y = wy0 + t * (top[1] + 16 - wy0) + math.sin(t * math.pi) * 70
-        put(x, int(y), 'outline')
-    for x in range(top[0], min(W, top[0] + 500)):
-        t = (x - top[0]) / 500
-        put(x, int(top[1] + 18 + math.sin(t * math.pi) * 90 + t * 60), 'outline')
+    wire(wall_x, wy0, top[0], top[1] + 16, 70)
+    # the next poles along the wasteland, each a little lower and leaning its own way, up to the road
+    for i, (step, height, lean) in enumerate(((540, 360, -14), (520, 340, 22))):
+        nx = pole_x + step
+        if nx >= min(W, OLD_W) - T:
+            break
+        ntop = pole(nx, height, lean)
+        wire(top[0] - 2, top[1] + 18, ntop[0] - 2, ntop[1] + 16, 90 - 12 * i)
+        pole_x, top = nx, ntop
 
 # ------------------------------------------------------------------ concrete pipe lying in the street
 # Tiles `pipe` = its top wall (solid). Under it one empty tile: she crawls through. Drawn as a cutaway,

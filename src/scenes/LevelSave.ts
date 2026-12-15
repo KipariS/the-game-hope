@@ -35,6 +35,8 @@ export interface WorldState {
   hp?: number;
   /** Dogs chased off for good (their order in the map). */
   dogsGone?: string[];
+  /** The family dog's name, typed at the photo. Missing = not remembered yet. */
+  dogName?: string;
 }
 
 /** Saves now and then even when nothing special happens (her position). */
