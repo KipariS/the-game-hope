@@ -26,7 +26,7 @@ import { InventoryPanel, preloadItemIcons } from './ui/InventoryPanel';
 import { BackpackHud } from './ui/BackpackHud';
 import { ActionPrompt, SpeechBubble, showPlaceBanner } from './ui/Notices';
 import { ControlsPanel } from './ui/ControlsPanel';
-import type { Accent, IconName } from './ui/pixelUi';
+import type { Accent } from './ui/pixelUi';
 
 // Crate sprites: src/assets/sprites/containers/<look>_closed.png and <look>_open.png (tools/art/make_items.py).
 const crateUrls = import.meta.glob('../assets/sprites/containers/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
@@ -75,6 +75,8 @@ interface Usable {
 }
 type UsableKind = 'note' | 'door' | 'inspect' | 'pickup' | 'hatch' | 'container';
 const USABLE_KINDS: readonly string[] = ['note', 'door', 'inspect', 'pickup', 'hatch', 'container'];
+/** How far (px, 2 cells) she can walk from the thing she is talking about before its bubble goes. */
+const BUBBLE_REACH = 64;
 /** Seconds the heroine stays out cold before she comes to on her own. */
 const ASLEEP_FOR = 3.2;
 
@@ -106,6 +108,8 @@ export class LevelScene extends Phaser.Scene {
   private near?: Usable;
   private panel?: Phaser.GameObjects.Container;
   private caption?: SpeechBubble;
+  /** Where the thing that made her speak stands: walk more than BUBBLE_REACH away and the bubble goes. */
+  private captionFrom?: { x: number; y: number };
   /** The "Управление" plate in the top-right corner (H folds it). */
   private controls?: ControlsPanel;
   /** The house: from the street you see the facade; inside, rooms open up as she walks in. */
@@ -423,7 +427,7 @@ export class LevelScene extends Phaser.Scene {
     else if (u.kind === 'pickup') this.pickUp(u);
     else if (u.kind === 'hatch') this.tryHatch(u);
     else if (u.kind === 'container') this.startSearch(u);
-    else this.say(t(u.obj.props.text ?? ''), 'eye');
+    else this.say(t(u.obj.props.text ?? ''), u.obj);
     this.saver.save(true);
   }
 
@@ -432,7 +436,7 @@ export class LevelScene extends Phaser.Scene {
     const item = u.obj.props.item ?? u.obj.name;
     if (this.loot.bag.add(item, 1) > 0) {
       u.used = false;
-      this.say(t('inv.full'), 'warn', 'warn');
+      this.say(t('inv.full'), u.obj, 'warn');
       return;
     }
     const sprite = u.sprite;
@@ -442,7 +446,7 @@ export class LevelScene extends Phaser.Scene {
     u.sparkle?.destroy();
     u.sparkle = undefined;
     this.hud.toast(item, 1);
-    this.say(t(u.obj.props.text ?? ''), 'key', 'item');
+    this.say(t(u.obj.props.text ?? ''), u.obj, 'item');
     services.analytics.track('item_pickup', { item });
   }
 
@@ -584,7 +588,7 @@ export class LevelScene extends Phaser.Scene {
     if (this.hatchOpen) return;
     if (!this.loot.bag.has(key)) {
       u.used = false; // still worth a look later: keep the sparkle
-      this.say(t(u.obj.props.text ?? ''), 'lock', 'warn');
+      this.say(t(u.obj.props.text ?? ''), u.obj, 'warn');
       return;
     }
     this.loot.bag.remove(key, 1);
@@ -595,7 +599,7 @@ export class LevelScene extends Phaser.Scene {
     const lid = this.hatchLid;
     if (lid) this.tweens.add({ targets: lid, alpha: 0, y: lid.y - 6, duration: 350, onComplete: () => lid.setVisible(false) });
     this.showBasement();
-    this.say(t('hatch.opened'), 'key', 'item');
+    this.say(t('hatch.opened'), u.obj, 'item');
     services.analytics.track('hatch_open', { level: 'start' });
   }
 
@@ -640,16 +644,29 @@ export class LevelScene extends Phaser.Scene {
   }
 
   /** A short line over her head (what she sees or thinks) in a framed bubble with an icon; it types out and fades on its own. */
-  private say(line: string, icon: IconName = 'info', accent: Accent = 'look'): void {
+  private say(line: string, from: { x: number; y: number }, accent: Accent = 'look'): void {
     this.caption?.destroy();
+    this.captionFrom = { x: from.x, y: from.y };
     const bubble: SpeechBubble = (this.caption = new SpeechBubble(this, line, {
-      icon,
       accent,
       onGone: () => {
         if (this.caption === bubble) this.caption = undefined;
       },
     }));
     this.placeCaption();
+  }
+
+  /** She walked away from what she was looking at (more than 2 cells): the bubble goes, so bubbles never pile up. */
+  private dropCaptionIfAway(): void {
+    const from = this.captionFrom;
+    if (!this.caption || !from) return;
+    const dx = Math.abs(this.hero.centerX - from.x);
+    const dy = Math.abs(this.hero.bottom - from.y);
+    if (dx > BUBBLE_REACH || dy > BUBBLE_REACH) {
+      const bubble = this.caption;
+      this.caption = undefined;
+      bubble.dismiss();
+    }
   }
 
   private placeCaption(): void {
@@ -743,6 +760,7 @@ export class LevelScene extends Phaser.Scene {
     this.updatePrompt();
     this.prompt.update(deltaMs / 1000);
     this.updateSparkles(deltaMs / 1000);
+    this.dropCaptionIfAway();
     this.placeCaption();
     const scrollX = this.cameras.main.scrollX;
     for (const l of this.layers) l.sprite.tilePositionX = Math.round(scrollX * l.factor);
