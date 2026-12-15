@@ -2,7 +2,7 @@
 // Mouse: click a thing in the crate = take it, in the backpack = put it into the crate; drag = put it exactly there.
 // Keys: arrows / WASD move the frame, Space or Enter = the same as a click, E = take everything, Esc / Tab / I = close.
 import Phaser from 'phaser';
-import { GAME_HEIGHT, GAME_WIDTH } from '../../config';
+import { GAME_HEIGHT, GAME_WIDTH, RENDER_SCALE } from '../../config';
 import { itemDef, t } from '../../content';
 import iconsJson from '../../content/item-icons.json';
 import itemsSheetUrl from '../../assets/sprites/items/items_16.png';
@@ -233,7 +233,7 @@ export class InventoryPanel {
       });
       bg.on('pointerdown', (p: Phaser.Input.Pointer) => {
         this.cursor = { grid: this.grids.indexOf(grid), index: i };
-        this.press = { cell, x: p.x, y: p.y, dragging: false };
+        this.press = { cell, x: p.x / RENDER_SCALE, y: p.y / RENDER_SCALE, dragging: false };
         this.refresh();
       });
       grid.cells.push(cell);
@@ -244,13 +244,16 @@ export class InventoryPanel {
   private onMove(p: Phaser.Input.Pointer): void {
     const press = this.press;
     if (!press || !p.isDown) return;
-    if (!press.dragging && Phaser.Math.Distance.Between(p.x, p.y, press.x, press.y) > 10 && press.cell.grid.inv.slots[press.cell.index]) {
+    // pointer coordinates are canvas pixels; the panel is laid out in view units
+    const x = p.x / RENDER_SCALE;
+    const y = p.y / RENDER_SCALE;
+    if (!press.dragging && Phaser.Math.Distance.Between(x, y, press.x, press.y) > 10 && press.cell.grid.inv.slots[press.cell.index]) {
       press.dragging = true;
       this.held = undefined;
       press.cell.icon.setAlpha(0.3);
       this.ghost!.setFrame(iconFrame(press.cell.grid.inv.slots[press.cell.index]!.itemId)).setVisible(true).setAlpha(0.9);
     }
-    if (press.dragging) this.ghost!.setPosition(p.x, p.y);
+    if (press.dragging) this.ghost!.setPosition(x, y);
   }
 
   private onUp(p: Phaser.Input.Pointer): void {
@@ -263,7 +266,7 @@ export class InventoryPanel {
     }
     this.ghost!.setVisible(false);
     press.cell.icon.setAlpha(1);
-    const target = this.cellAt(p.x, p.y);
+    const target = this.cellAt(p.x / RENDER_SCALE, p.y / RENDER_SCALE);
     if (target) {
       this.transfer(press.cell, target);
       this.cursor = { grid: this.grids.indexOf(target.grid), index: target.index };

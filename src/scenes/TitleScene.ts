@@ -1,12 +1,14 @@
 import Phaser from 'phaser';
 import { BUILD_ID, GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { addArt, addStrip, artHeight, loadArt, scrollStrip } from './art/hd';
+import { installPixelView, type PixelView } from './pixelView';
 import { t } from '../content';
 import { VOLUME_STEP, type TouchButtons } from '../core/settings';
 import type { SaveSnapshot } from '../core/save/saveGame';
 import { services } from '../services';
-import skyUrl from '../assets/levels/start/sky.png';
-import cityFarUrl from '../assets/levels/start/city_far.png';
-import cityNearUrl from '../assets/levels/start/city_near.png';
+import skyUrl from '../assets/levels/start/sky@2x.png';
+import cityFarUrl from '../assets/levels/start/city_far@2x.png';
+import cityNearUrl from '../assets/levels/start/city_near@2x.png';
 import worldUrl from '../assets/levels/start/world.png';
 import facadeUrl from '../assets/levels/start/facade.png';
 import { MENU_FONT } from './ui/fonts';
@@ -76,9 +78,10 @@ export class TitleScene extends Phaser.Scene {
   private rowTexts: { row: Row; label: Phaser.GameObjects.Text; value?: Phaser.GameObjects.Text; sub?: Phaser.GameObjects.Text }[] = [];
   private cursor!: Phaser.GameObjects.Text;
   private index = 0;
-  private layers: { sprite: Phaser.GameObjects.TileSprite; speed: number }[] = [];
+  private layers: { sprite: Phaser.GameObjects.TileSprite; speed: number; offset: number }[] = [];
   private wind?: Phaser.Sound.BaseSound;
   private leaving = false;
+  private view!: PixelView;
   private logo: Phaser.GameObjects.GameObject[] = [];
   /** The segmented volume bar, redrawn on change. */
   private volumeGfx?: Phaser.GameObjects.Graphics;
@@ -88,14 +91,15 @@ export class TitleScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image('level-sky', skyUrl);
-    for (const l of PARALLAX) this.load.image(l.key, l.url);
+    loadArt(this, 'level-sky', skyUrl);
+    for (const l of PARALLAX) loadArt(this, l.key, l.url);
     this.load.image('level-world', worldUrl);
     this.load.image('level-facade', facadeUrl);
   }
 
   create(): void {
     this.leaving = false;
+    this.view = installPixelView(this);
     this.drawBackdrop();
     this.addAsh();
     this.drawLogo();
@@ -107,12 +111,15 @@ export class TitleScene extends Phaser.Scene {
     this.startWind();
     this.bindKeys();
     this.showMain();
-    this.cameras.main.fadeIn(600, 0, 0, 0);
+    this.view.fadeIn(600);
     services.analytics.track('title_shown', { build: BUILD_ID, hasSave: services.save.exists });
   }
 
   update(_time: number, deltaMs: number): void {
-    for (const l of this.layers) l.sprite.tilePositionX += (l.speed * deltaMs) / 1000;
+    for (const l of this.layers) {
+      l.offset += (l.speed * deltaMs) / 1000;
+      scrollStrip(l.sprite, l.offset);
+    }
   }
 
   // ---------- pages ----------
@@ -369,8 +376,7 @@ export class TitleScene extends Phaser.Scene {
     services.analytics.track(event);
     const wind = this.wind;
     if (wind) this.tweens.add({ targets: wind, volume: 0, duration: 500 });
-    this.cameras.main.fadeOut(500, 0, 0, 0);
-    this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => this.scene.start('Level', data));
+    this.view.fadeOut(500, () => this.scene.start('Level', data));
   }
 
   private toggleFullscreen(): void {
@@ -405,12 +411,13 @@ export class TitleScene extends Phaser.Scene {
 
   /** A still from the level: sunset sky, the city drifting slowly, the house in the wasteland; dark on the left for the menu. */
   private drawBackdrop(): void {
-    this.add.image(0, 0, 'level-sky').setOrigin(0);
+    addArt(this, 0, 0, 'level-sky').setOrigin(0);
     this.layers = PARALLAX.map((l) => {
-      const h = this.textures.get(l.key).getSourceImage().height;
-      const sprite = this.add.tileSprite(0, GAME_HEIGHT - SKYLINE_LIFT - h, GAME_WIDTH, h, l.key).setOrigin(0);
-      sprite.tilePositionX = SHOT.scrollX * (l.key === 'city-far' ? 0.15 : 0.35);
-      return { sprite, speed: l.speed };
+      const h = artHeight(this, l.key);
+      const sprite = addStrip(this, 0, GAME_HEIGHT - SKYLINE_LIFT - h, GAME_WIDTH, l.key).setOrigin(0);
+      const offset = SHOT.scrollX * (l.key === 'city-far' ? 0.15 : 0.35);
+      scrollStrip(sprite, offset);
+      return { sprite, speed: l.speed, offset };
     });
     this.add.image(-SHOT.scrollX, -SHOT.scrollY, 'level-world').setOrigin(0);
     this.add.image(SHOT.house.x - SHOT.scrollX, SHOT.house.y - SHOT.scrollY, 'level-facade').setOrigin(0);

@@ -1,6 +1,7 @@
 // The small "Управление" plate in the top-right corner: key caps and what they do.
 // Click its header or press H to fold it into one line; the choice is remembered in the settings.
 import Phaser from 'phaser';
+import { GAME_WIDTH } from '../../config';
 import { t } from '../../content';
 import { services } from '../../services';
 import { drawFrame, keyCap, P, SPACE_BAR, UI, UI_FONT } from './pixelUi';
@@ -89,7 +90,7 @@ export class ControlsPanel {
         r.text.setPosition(PAD + capsW + 4 * P, y + (r.caps[0].height - r.text.height) / 2 + 1);
       });
     }
-    const x = scene.scale.gameSize.width - this.right - w;
+    const x = GAME_WIDTH - this.right - w;
     const box = (this.box = scene.add.container(x, MARGIN, parts).setScrollFactor(0).setDepth(DEPTH));
     // the whole header line is the fold button
     const hit = scene.add.zone(0, 0, w, PAD * 2 + headH).setOrigin(0).setInteractive({ useHandCursor: true });
