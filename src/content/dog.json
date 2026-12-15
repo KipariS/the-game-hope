@@ -1,0 +1,23 @@
+{
+  "_doc": "Feral dog tuning (src/core/dog.ts). Speeds px/s, times s, distances px. runSpeed stays under her run (200) so she can always get away.",
+  "width": 44,
+  "height": 26,
+  "walkSpeed": 55,
+  "runSpeed": 175,
+  "gravity": 1800,
+  "sightRange": 320,
+  "reachHeight": 48,
+  "loseRange": 560,
+  "alertTime": 0.6,
+  "biteRange": 30,
+  "biteWindup": 0.32,
+  "lungeSpeed": 330,
+  "lungeTime": 0.16,
+  "biteCooldown": 1.0,
+  "biteDamage": 1,
+  "hp": 3,
+  "stunTime": 0.6,
+  "knockback": 240,
+  "fleeSpeed": 240,
+  "barkPatience": 7
+}

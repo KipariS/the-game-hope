@@ -29,6 +29,12 @@ export interface WorldState {
   used: string[];
   /** Rooms of the house she has seen. */
   rooms: string[];
+  /** Fireplace / stove by name: 'dirty' (choked with ash), 'cold' or 'lit'. Missing in older saves. */
+  hearths?: Record<string, 'dirty' | 'cold' | 'lit'>;
+  /** Her hearts. Missing in older saves = full. */
+  hp?: number;
+  /** Dogs chased off for good (their order in the map). */
+  dogsGone?: string[];
 }
 
 /** Saves now and then even when nothing special happens (her position). */

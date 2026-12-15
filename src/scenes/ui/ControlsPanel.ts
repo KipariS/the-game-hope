@@ -19,6 +19,8 @@ const ROWS: { keys: string[]; text: string }[] = [
   { keys: ['W', 'S'], text: 'controls.ladder' },
   { keys: ['S'], text: 'controls.crawl' },
   { keys: ['E'], text: 'controls.use' },
+  { keys: ['F'], text: 'controls.attack' },
+  { keys: ['Q'], text: 'controls.heal' },
   { keys: ['I'], text: 'controls.bag' },
   { keys: ['Esc'], text: 'controls.menu' },
 ];

@@ -28,10 +28,13 @@ TILES = [
     (None, 'roof', (60, 40, 50), 'R'),            # 8 roof (background layer, decoration)
     ('solid', 'furniture', (190, 150, 170), 'f'),  # 9 furniture: solid, painted by tools/art/bake_house.py
     ('solid', 'pipe', (120, 120, 110), 'p'),       # 10 old concrete pipe lying in the street (its top wall)
+    ('platform', 'prop', (120, 160, 200), 'P'),    # 11 roof of a car / bus stop: one-way, painted by bake_road.py
+    ('solid', 'prop', (90, 120, 170), 'X'),        # 12 solid prop (the hospital fence), painted by bake_road.py
 ]
 CHAR = {t[3]: i for i, t in enumerate(TILES)}
 
-W, H = 140, 30
+W, H = 236, 30
+OLD_W = 140             # the level was 140 columns wide before the road to the hospital: the art keeps its old spots
 GROUND_TOP = 22
 HX = 57                 # house: left outer wall column; the house is 26 columns wide (832 px)
 HX2 = HX + 25           # right outer wall
@@ -64,7 +67,7 @@ def fill(g, x0, x1, y0, y1, ch):
 surface = {x: GROUND_TOP for x in range(W)}
 for x0, x1, s in ((6, 13, 20), (14, 16, 21), (22, 29, 21), (32, 34, 23), (35, 36, 25), (37, 38, 23),
                   (90, 95, 21), (96, 99, 20), (106, 110, 23), (111, 112, 25), (113, 114, 23),
-                  (122, 128, 21), (129, 133, 20)):
+                  (122, 128, 21), (129, 133, 20), (134, 136, 21)):
     for x in range(x0, x1 + 1):
         surface[x] = s
 for x, s in surface.items():
@@ -115,12 +118,25 @@ fill(world, 118, 119, 21, 21, 'r')
 # an old concrete pipe lying on the ground: the top wall collides, inside is one tile high, so you crawl through.
 # Its far end runs into the mound and is clogged with earth: the key lies there.
 fill(world, PIPE0, PIPE1 + 1, GROUND_TOP - 2, GROUND_TOP - 2, 'p')
-# broken walls closing the level on both ends
+# a broken wall closes the level on the left; on the right the road ends at the hospital fence
 fill(world, 0, 1, 9, 19, '#'); fill(world, 2, 3, 18, 19, 'r')
-fill(world, W - 2, W - 1, 8, 19, '#'); fill(world, W - 4, W - 3, 18, 19, 'r')
-for x in (0, 1, W - 2, W - 1):
+for x in (0, 1):
     surface[x] = 20
     fill(world, x, x, 20, H - 1, 'g')
+
+# ---- the road to the hospital: right of the house, past the pipe (painted by tools/art/bake_road.py) ----
+# Flat old asphalt from ROAD0. Things she can climb on stand on it (a burnt-out car, the bus stop, an overturned
+# ambulance): their roofs are one-way platforms, so a dog cannot follow her up. The road ends at the hospital gate.
+ROAD0, ROAD1 = 138, W - 3            # asphalt from .. to (columns)
+CAR = (156, 159)                     # burnt-out car: roof platform
+STOP = (176, 180)                    # bus stop: roof platform, a bench under it
+AMBULANCE = (203, 207)               # ambulance on its side: its flank is a platform
+GATE = 222                           # hospital gate (closed for now: the end of the demo)
+fill(world, CAR[0], CAR[1], GROUND_TOP - 2, GROUND_TOP - 2, 'P')
+fill(world, STOP[0], STOP[1], GROUND_TOP - 3, GROUND_TOP - 3, 'P')
+fill(world, STOP[0] + 1, STOP[0] + 2, GROUND_TOP - 1, GROUND_TOP - 1, 'P')
+fill(world, AMBULANCE[0], AMBULANCE[1], GROUND_TOP - 2, GROUND_TOP - 2, 'P')
+fill(world, W - 2, W - 1, 6, GROUND_TOP - 1, 'X')    # the hospital fence: solid, painted with the road
 
 FLOOR1, FLOOR2, FLOORB = GROUND_TOP * T, 16 * T, BASEMENT_FLOOR * T
 mid = lambda col: col * T + T // 2
@@ -153,12 +169,10 @@ ROOMS = [
 # Offsets match what tools/art/bake_house.py paints there.
 FIREPLACE_X = mid(HX + 2)
 INSPECT = [
-    ('fireplace', (FIREPLACE_X, FLOOR1), 'inspect.fireplace', 'wall:1,-10'),
     ('marks', (mid(HX + 17), FLOOR1), 'inspect.marks', 'wall:9,-64'),
     ('bowl', (mid(HX + 18) + 8, FLOOR1), 'inspect.bowl', 'floor:6,0'),
     ('photo', (mid(HX + 21), FLOOR2), 'inspect.photo', 'wall:-2,-47'),
     ('window', (mid(HX + 5), FLOOR2), 'inspect.window', 'wall:-14,-82'),
-    ('stove', (FIREPLACE_X, FLOORB), 'inspect.stove', 'wall:9,-30'),
     ('radio', (mid(HX + 15), FLOORB), 'inspect.radio', 'wall:8,-50'),
     ('jars', (mid(HX + 21) + 16, FLOORB), 'inspect.jars', 'wall:-18,-108'),
 ]
@@ -188,6 +202,35 @@ YARD_INSPECT = [
     ('doghouse', (mid(YARD0 + 7) + 10, FLOOR1), 'inspect.doghouse', 'wall:10,-40'),
     ('garden', (mid(YARD0 + 9) + 10, FLOOR1), 'inspect.garden', 'wall:0,-44'),
 ]
+
+
+# Fires (`hearth`): the fireplace in the living room is ready to light (a plank + matches); the old stove in the
+# boiler room is choked with ash and soot: first clean it out (`dirty` = the tool that does it), then light it.
+# `smoke` = the chimney point the smoke rises from once it burns.
+HEARTHS = [
+    ('fireplace', (FIREPLACE_X, FLOOR1), [('fuel', 'scrap_plank'), ('igniter', 'valuable_matches'), ('glint', 'wall:1,-10'),
+                                          ('text', 'hearth.fireplace')]),
+    ('stove', (FIREPLACE_X, FLOORB), [('fuel', 'scrap_plank'), ('igniter', 'valuable_matches'), ('dirty', 'shovel'),
+                                      ('glint', 'wall:9,-30'), ('text', 'hearth.stove')]),
+]
+# the chimney on the right slope of the roof (same sums as the roof in tools/art/bake_level.py)
+_rx0, _rx1 = (HX - 1) * T, (HX2 + 2) * T
+CHIMNEY = ((_rx0 + _rx1) // 2 + ((_rx1 - (_rx0 + _rx1) // 2) // 2) - 10 + 15, (ROOF - 4) * T - 28)
+
+# ---- road to the hospital ----
+ROAD = rect(ROAD0 - 2, 6, W - 1, GROUND_TOP)          # down to the ground row, so the asphalt can sink into it
+SHOVEL_AT = (mid(YARD0 + 9) + 34, FLOOR1)              # stuck in the garden bed, right of the sunflowers
+ROAD_INSPECT = [
+    ('sign', (mid(ROAD0 + 2), FLOOR1), 'inspect.road_sign', 'wall:10,-112'),
+    ('poster', (mid(STOP[0] + 3) + 8, FLOOR1), 'inspect.poster', 'wall:0,-70'),
+    ('gate', (mid(GATE) + 16, FLOOR1), 'inspect.hospital_gate', 'wall:-6,-60'),
+]
+ROAD_CRATES = [
+    ('car_trunk', (CAR[1] * T + 26, FLOOR1), 'car_trunk', 'car', 'outside', 'wall:2,-40'),
+    ('ambulance', (mid(AMBULANCE[0] - 1) + 4, FLOOR1), 'ambulance', 'ambulance', 'outside', 'wall:-2,-40'),
+]
+# The first danger: a feral dog guards the road. `home` = where it lies; it hunts her between `from` and `to` (px).
+DOGS = [('dog', (mid(190), FLOOR1), [('from', str(ROAD0 * T)), ('to', str((W - 3) * T))])]
 
 
 def layer(i, name, grid):
@@ -226,6 +269,19 @@ objects = [
 ]
 for name, xy, loot, look, side, glint in CRATES:
     objects.append(point(len(objects) + 1, name, 'container', xy, [('loot', loot), ('look', look), ('side', side), ('glint', glint)]))
+objects.append(point(len(objects) + 1, 'road', 'road', ROAD[:2], size=ROAD[2:]))
+objects.append(point(len(objects) + 1, 'chimney', 'chimney', CHIMNEY))
+objects.append(point(len(objects) + 1, 'shovel', 'pickup', SHOVEL_AT,
+                     [('item', 'shovel'), ('look', 'shovel'), ('text', 'pickup.shovel'), ('side', 'outside'), ('glint', 'wall:2,-40')]))
+for name, xy, props in HEARTHS:
+    objects.append(point(len(objects) + 1, name, 'hearth', xy, props + [('side', 'inside')]))
+for name, xy, text, glint in ROAD_INSPECT:
+    objects.append(point(len(objects) + 1, name, 'inspect', xy, [('text', text), ('glint', glint), ('side', 'outside')]))
+for name, xy, loot, look, side, glint in ROAD_CRATES:   # `painted`: no crate sprite, the thing is part of road.png
+    objects.append(point(len(objects) + 1, name, 'container', xy,
+                         [('loot', loot), ('look', look), ('side', side), ('glint', glint), ('painted', 'yes')]))
+for name, xy, props in DOGS:
+    objects.append(point(len(objects) + 1, name, 'dog', xy, props))
 for name, label, r in ROOMS:
     objects.append(point(len(objects) + 1, name, 'room', r[:2], [('label', label)], size=r[2:]))
 for name, xy, text, glint in INSPECT:
@@ -240,7 +296,7 @@ tiled = {
     'properties': [{'name': 'name', 'type': 'string', 'value': 'Дом. Начало'}],
     'tilesets': [{
         'firstgid': 1, 'name': 'collision', 'image': '../tilesets/collision.png',
-        'imagewidth': T * 4, 'imageheight': T * 3, 'tilewidth': T, 'tileheight': T,
+        'imagewidth': T * 4, 'imageheight': T * 4, 'tilewidth': T, 'tileheight': T,
         'tilecount': len(TILES), 'columns': 4, 'margin': 0, 'spacing': 0,
         'tiles': [
             {'id': i, 'properties': ([{'name': 'kind', 'type': 'string', 'value': k}] if k else [])
@@ -260,7 +316,7 @@ out = ROOT / 'src/assets/levels/start.json'
 out.write_text(json.dumps(tiled, ensure_ascii=False, indent=1) + '\n')
 
 # Collision tileset: flat colours with a letter, only for editing in Tiled.
-img = Image.new('RGBA', (T * 4, T * 3), (0, 0, 0, 0))
+img = Image.new('RGBA', (T * 4, T * 4), (0, 0, 0, 0))
 d = ImageDraw.Draw(img)
 for i, (_, _, col, ch) in enumerate(TILES):
     x, y = (i % 4) * T, (i // 4) * T
