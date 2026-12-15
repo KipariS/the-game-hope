@@ -1,9 +1,10 @@
 // Notices in the game world and on screen, all in the same pixel frame (pixelUi.ts):
-//  - SpeechBubble: what Нора sees or thinks, over her head, with an icon; the text types itself out.
+//  - SpeechBubble: what Нора sees or thinks, over her head; the text types itself out. No icons (Ваня: they confuse).
+//    The colour strip on top still tells the kind: teal = a look, amber = a find, orange = a warning.
 //  - ActionPrompt: "[E] открыть" over the thing she can use; it pops in and bobs gently. A tap on it acts.
 //  - showPlaceBanner: the name of the room she walks into, at the top of the screen.
 import Phaser from 'phaser';
-import { drawFrame, drawIcon, keyCap, P, UI, UI_FONT, type Accent, type IconName } from './pixelUi';
+import { drawFrame, keyCap, P, UI, UI_FONT, type Accent } from './pixelUi';
 
 const PAD = 5 * P;
 const ICON = 8 * P;
@@ -30,7 +31,7 @@ export class SpeechBubble {
   private gone = false;
 
   /** `x, y` = the point the tail touches (above her head). Move it with `moveTo`. */
-  constructor(private readonly scene: Phaser.Scene, line: string, opts: { icon?: IconName; accent?: Accent; onGone?: () => void } = {}) {
+  constructor(private readonly scene: Phaser.Scene, line: string, opts: { accent?: Accent; onGone?: () => void } = {}) {
     const accent = opts.accent ?? 'look';
     const text = scene.add.text(0, 0, '', { fontFamily: UI_FONT, fontSize: '16px', color: UI.text, lineSpacing: 8 });
     const full = wrapped(text, line, 560);
@@ -38,15 +39,13 @@ export class SpeechBubble {
     const tw = Math.ceil(text.width / P) * P;
     const th = Math.ceil(text.height / P) * P;
     text.setText('');
-    const iconW = opts.icon ? ICON + 4 * P : 0;
-    const w = PAD * 2 + iconW + tw;
+    const w = PAD * 2 + tw;
     const h = PAD * 2 + Math.max(th, ICON) + P;
     const x0 = -Math.round(w / 2 / P) * P;
     const y0 = -h - TAIL;
     const g = scene.add.graphics();
     drawFrame(g, x0, y0, w, h, { accent, tailX: -x0 });
-    if (opts.icon) drawIcon(g, opts.icon, x0 + PAD, y0 + PAD + P, accent);
-    text.setPosition(x0 + PAD + iconW, y0 + PAD + P);
+    text.setPosition(x0 + PAD, y0 + PAD + P);
     this.box = scene.add.container(0, 0, [g, text]).setDepth(DEPTH).setScale(0.4, 0.2).setAlpha(0);
     scene.tweens.add({ targets: this.box, scaleX: 1, scaleY: 1, alpha: 1, duration: 220, ease: 'Back.easeOut' });
     // typewriter: about 60 letters a second
@@ -123,8 +122,6 @@ export class ActionPrompt {
       cap = keyCap(scene, key);
       lead = cap.width + 3 * P;
       capH = cap.height;
-    } else {
-      lead = ICON + 3 * P;
     }
     const w = PAD * 2 + lead + Math.ceil(words.width / P) * P;
     const h = PAD * 2 + Math.max(capH, words.height) - 2 * P;
@@ -135,8 +132,6 @@ export class ActionPrompt {
     if (cap) {
       cap.box.setPosition(x0 + PAD, Math.round(midY - cap.height / 2));
       parts.push(cap.box);
-    } else {
-      drawIcon(g, 'hand', x0 + PAD, Math.round(midY - ICON / 2), 'item');
     }
     words.setPosition(x0 + PAD + lead, Math.round(midY - words.height / 2) + 1);
     parts.push(words);
@@ -173,14 +168,12 @@ export class ActionPrompt {
 /** The name of a place she walks into: a plate that slides down at the top of the screen, then leaves. */
 export function showPlaceBanner(scene: Phaser.Scene, x: number, y: number, label: string): void {
   const text = scene.add.text(0, 0, label, { fontFamily: UI_FONT, fontSize: '24px', color: UI.text });
-  const iconW = ICON + 4 * P;
-  const w = PAD * 2 + iconW + Math.ceil(text.width / P) * P + 2 * P;
+  const w = PAD * 2 + Math.ceil(text.width / P) * P + 2 * P;
   const h = PAD * 2 + Math.max(ICON, text.height);
   const g = scene.add.graphics();
   const x0 = -Math.round(w / 2 / P) * P;
   drawFrame(g, x0, 0, w, h, { accent: 'place' });
-  drawIcon(g, 'house', x0 + PAD, Math.round(h / 2 - ICON / 2), 'place');
-  text.setPosition(x0 + PAD + iconW, Math.round(h / 2 - text.height / 2) + 2);
+  text.setPosition(x0 + PAD + P, Math.round(h / 2 - text.height / 2) + 2);
   // little ornaments on both sides
   g.fillStyle(UI.accent.place, 1);
   for (const sx of [x0 - 8 * P, x0 + w + 2 * P]) g.fillRect(sx, h / 2 - P, 6 * P, P).fillRect(sx + 2 * P, h / 2 - 2 * P, 2 * P, 3 * P);
