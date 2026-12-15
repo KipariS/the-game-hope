@@ -423,8 +423,9 @@ def sparkle(x, y):
 # Nothing under the house: the basement is there (skull, bone and the buried radio moved out from under it).
 finds = [('pipe', .12, 50), ('gem', .3, 70), ('skull', .395, 56), ('bone', .375, 74), ('board', .6, 60),
          ('can', .7, 24), ('tire', .8, 120), ('gem', .9, 64), ('radio', .665, 150)]
+OLD_W = 140 * T   # the spots were picked when the level ended at the pipe; the road to the hospital came later
 for name, fx, depth in finds:
-    x = int(W * fx)
+    x = int(OLD_W * fx)
     stamp(name, x, SURF[x] + depth)
     if name == 'gem':
         sparkle(x + 7, SURF[x] + depth + 7)
@@ -689,7 +690,7 @@ for ty in range(1, GH):
                 rock(tx * T + rr.randint(0, T), ty * T - 1, rr.randint(2, 5), rr.randint(1, 3), keep=None)
 
 # utility pole and a sagging wire from the ruin
-outside = [x for x in range(W) if not cell(BACK, x, SURF[x] - 4) and cell(WORLD, x, SURF[x]) == 'earth']
+outside = [x for x in range(min(W, OLD_W)) if not cell(BACK, x, SURF[x] - 4) and cell(WORLD, x, SURF[x]) == 'earth']
 if outside:
     pole_x = outside[int(len(outside) * .62)]
     base = SURF[pole_x] + 6

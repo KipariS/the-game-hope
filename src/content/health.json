@@ -1,0 +1,6 @@
+{
+  "_doc": "Нора's health (src/core/health.ts): hearts, and seconds of safety after a hit. respawnHp = hearts when she comes to at the door after passing out.",
+  "max": 5,
+  "invulnerableFor": 1.0,
+  "respawnHp": 3
+}

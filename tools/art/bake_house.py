@@ -96,7 +96,7 @@ rooms = {o['name']: (o['x'] - HX, o['y'] - HY, o['width'], o['height']) for o in
          if o.get('type') == 'room' and o['y'] < HY + HH}
 door = next(o for o in objects if o.get('type') == 'door')
 DOOR_X = door['x'] - HX
-inspect = {o['name']: (o['x'] - HX, o['y'] - HY) for o in objects if o.get('type') == 'inspect'}
+inspect = {o['name']: (o['x'] - HX, o['y'] - HY) for o in objects if o.get('type') in ('inspect', 'hearth')}
 
 
 def is_window(x, y):
@@ -983,7 +983,7 @@ if base_obj:
     bbox(sx - 20, FLB - 19, sx + 20, FLB - 14, IRON_S)                            # ash pan
     for lx in (sx - 26, sx + 22):
         bbox(lx, FLB - 12, lx + 4, FLB - 1, IRON_S)
-    # coal heap, firewood, a shovel and a bucket
+    # coal heap, firewood, an empty hook and a bucket
     for i in range(70):
         cx_, cy_ = sx + 40 + br.randint(0, 56), FLB - 1 - br.randint(0, 14)
         if cy_ > FLB - 1 - (14 - abs(cx_ - (sx + 68)) // 3):
@@ -995,9 +995,8 @@ if base_obj:
             ly = FLB - 8 - r_ * 13
             bd.ellipse((lx, ly - 7, lx + 13, ly + 6), fill=C('wood'), outline=OUT)
             bd.ellipse((lx + 4, ly - 3, lx + 9, ly + 2), outline=C('wood_s'))
-    shx = wx0 + 70
-    bd.line((shx, FLB - 70, shx + 14, FLB - 12), fill=C('wood_s'), width=3)
-    bd.polygon([(shx + 10, FLB - 14), (shx + 22, FLB - 16), (shx + 24, FLB - 2), (shx + 12, FLB - 1)], fill=C('metal_s'), outline=OUT)
+    shx = wx0 + 70   # the shovel that stood here is gone: Нора finds it in the yard (the stove needs cleaning first)
+    bd.line((shx + 8, FLB - 70, shx + 8, FLB - 64), fill=C('metal_s'), width=2)   # an empty hook on the wall
     bbox(shx + 30, FLB - 22, shx + 48, FLB - 1, 'metal_s')
     bd.arc((shx + 30, FLB - 34, shx + 48, FLB - 14), 180, 360, fill=OUT)
 

@@ -17,6 +17,10 @@ export interface ItemDef {
   rarity?: ItemRarity;
   /** One or two lines shown when the item is selected in the backpack. */
   desc?: string;
+  /** Hearts it gives back when she patches herself up with it (Q): bandage 1, medkit 3. */
+  heal?: number;
+  /** A tool she keeps and uses on things in the world (the shovel): never used up. */
+  tool?: boolean;
 }
 
 export interface Slot {

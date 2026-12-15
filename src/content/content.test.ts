@@ -31,12 +31,32 @@ describe('content', () => {
     const level = parseTiledLevel(startLevel as TiledMap);
     const crates = level.objects.filter((o) => o.type === 'container');
     expect(crates.filter((c) => c.props.side === 'inside').map((c) => c.name)).toEqual(['firewood_box']);
-    expect(crates.filter((c) => c.props.side === 'outside').map((c) => c.name).sort()).toEqual(['street_crate', 'yard_barrel', 'yard_bin', 'yard_junk']);
+    expect(crates.filter((c) => c.props.side === 'outside').map((c) => c.name).sort()).toEqual(['ambulance', 'car_trunk', 'street_crate', 'yard_barrel', 'yard_bin', 'yard_junk']);
     for (const c of crates) expect(t(`crate.title.${c.props.look}`), c.name).not.toContain('crate.title');
     for (const c of crates) expect(Object.keys(lootTables)).toContain(c.props.loot);
     // the key that opens the hatch is a real item
     const hatch = level.objects.find((o) => o.type === 'hatch')!;
     expect(items.map((i) => i.id)).toContain(hatch.props.key);
+  });
+
+  it('has every line a fireplace or stove can say, and the tools and fuel they need are real items', () => {
+    const level = parseTiledLevel(startLevel as TiledMap);
+    const hearths = level.objects.filter((o) => o.type === 'hearth');
+    expect(hearths.map((h) => h.name).sort()).toEqual(['fireplace', 'stove']);
+    const ids = items.map((i) => i.id);
+    for (const h of hearths) {
+      for (const need of [h.props.fuel, h.props.igniter, h.props.dirty].filter(Boolean)) expect(ids, h.name).toContain(need);
+      const lines = ['lit', 'burning', 'noFuel', 'noFire', ...(h.props.dirty ? ['clean', 'cleaned'] : [])];
+      for (const l of lines) expect(t(`hearth.${h.name}.${l}`)).not.toBe(`hearth.${h.name}.${l}`);
+    }
+    // the shovel that cleans the stove lies somewhere in the level
+    const pickups = level.objects.filter((o) => o.type === 'pickup').map((o) => o.props.item);
+    expect(pickups).toContain('shovel');
+  });
+
+  it('heals only with things that say how much', () => {
+    const healers = items.filter((i) => i.heal);
+    expect(healers.map((i) => i.id).sort()).toEqual(['valuable_bandage', 'valuable_medkit']);
   });
 
   it('has a game title string', () => {
@@ -53,7 +73,7 @@ describe('content', () => {
 
   it('has a line for everything you can look at, pick up or unlock in the start level', () => {
     const level = parseTiledLevel(startLevel as TiledMap);
-    const things = level.objects.filter((o) => ['inspect', 'pickup', 'hatch'].includes(o.type));
+    const things = level.objects.filter((o) => ['inspect', 'pickup', 'hatch', 'hearth'].includes(o.type));
     expect(things.length).toBeGreaterThan(5);
     for (const o of things) expect(t(o.props.text ?? '')).not.toBe(o.props.text ?? '');
   });

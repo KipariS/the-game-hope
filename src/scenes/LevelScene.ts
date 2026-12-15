@@ -19,6 +19,18 @@ import facadeUrl from '../assets/levels/start/facade.png';
 import basementUrl from '../assets/levels/start/basement.png';
 import hatchUrl from '../assets/levels/start/hatch.png';
 import yardUrl from '../assets/levels/start/yard.png';
+import roadUrl from '../assets/levels/start/road.png';
+import shovelUrl from '../assets/sprites/props/shovel_stuck.png';
+import ashUrl from '../assets/sprites/props/ash_heap.png';
+import heartsUrl from '../assets/sprites/props/hearts_9x8.png';
+import pipeSwingUrl from '../assets/sprites/props/pipe_swing.png';
+import dogParams from '../content/dog.json';
+import healthParams from '../content/health.json';
+import { Health } from '../core/health';
+import type { DogEvent } from '../core/dog';
+import { DogActor, preloadDog } from './DogActor';
+import { ChimneySmoke, Fire, preloadFire } from './art/fire';
+import { HealthHud, HEARTS_TEXTURE } from './ui/HealthHud';
 import { createSparkleTextures, parseGlint, Sparkle } from './art/sparkle';
 import { createHeroineAnims, HEROINE, playHeroine, playHeroineScene, preloadHeroine } from './art/heroineSprites';
 import { TouchControls } from './ui/TouchControls';
@@ -35,24 +47,33 @@ const FONT = 'monospace';
 /** Game rules run at a fixed 60 steps per second, whatever the screen refresh rate. */
 const STEP = 1 / 60;
 
-type Keys = Record<'left' | 'right' | 'up' | 'down' | 'a' | 'd' | 'w' | 's' | 'space' | 'r' | 'g' | 'e' | 'esc' | 'i' | 'tab' | 'enter' | 'h', Phaser.Input.Keyboard.Key>;
+type Keys = Record<'left' | 'right' | 'up' | 'down' | 'a' | 'd' | 'w' | 's' | 'space' | 'r' | 'g' | 'e' | 'esc' | 'i' | 'tab' | 'enter' | 'h' | 'f' | 'q', Phaser.Input.Keyboard.Key>;
 
 /**
  * What the player is doing. `asleep` and `waking` are the opening: the heroine lies by the door,
  * comes to and gets up; only then the controls work. `reading` = a note is open, the hero stands still.
- * `searching` = she is going through a crate (moving cancels it); `inventory` = the backpack / crate window is open.
+ * `searching` = she is going through a crate or working with a tool (moving cancels it); `inventory` = the backpack /
+ * crate window is open. `down` = she passed out from her wounds: the screen goes dark and she comes to at the door.
  */
-type Mode = 'asleep' | 'waking' | 'play' | 'reading' | 'searching' | 'inventory';
+type Mode = 'asleep' | 'waking' | 'play' | 'reading' | 'searching' | 'inventory' | 'down';
 
 /** The parallax strips are drawn so that this many px of them stay above the ground line. */
 const SKYLINE_LIFT = 32;
 /** How close (px, hitbox center to the thing) the heroine must be to read a note / use a door / look at something. */
-const REACH = { note: 48, door: 30, inspect: 30, pickup: 30, hatch: 30, container: 44 } as const;
+const REACH = { note: 48, door: 30, inspect: 30, pickup: 30, hatch: 30, container: 44, hearth: 40 } as const;
 /** How dark a room is: the one she is in is open, rooms she has seen stay dim, the rest is pitch dark. */
 const COVER_ALPHA: Record<RoomLook, number> = { lit: 0, seen: 0.72, dark: 1 };
 const COVER_COLOR = 0x140c12;
 /** Draw order. The facade hides the cutaway while she is outside. */
-const DEPTH = { yard: 0.5, interior: 1, insideThings: 2, covers: 3, facade: 4, outsideThings: 4.5, hero: 5 } as const;
+const DEPTH = { yard: 0.5, interior: 1, insideThings: 2, covers: 3, facade: 4, outsideThings: 4.5, dog: 4.6, hero: 5 } as const;
+/** Her blows: the pipe (if she carries one) hurts the dog; without it a kick only pushes it back. */
+const ATTACK = { pipe: { item: 'scrap_pipe', reach: 46, damage: 1 }, kick: { reach: 30, damage: 0 }, cooldown: 0.45, hitAt: 0.09 } as const;
+/** After a bite: she is thrown back and cannot steer for a moment. */
+const HURT = { knockX: 240, knockY: -300, stun: 0.3 } as const;
+/** A fireplace or stove: choked with ash (needs a tool), cold (ready to light) or burning. */
+type HearthState = 'dirty' | 'cold' | 'lit';
+/** Seconds of work to clean the stove out with the shovel. */
+const CLEAN_TIME = 2.2;
 
 /**
  * Something she can use with E (or a tap on the prompt): a note, the front door, a thing to look at,
@@ -72,9 +93,11 @@ interface Usable {
   sprite?: Phaser.GameObjects.Image;
   /** A crate: its contents (kept in `loot`, so they can be saved). */
   container?: Container;
+  /** A fireplace / stove: its state, the flames and the ash heap in front of a choked one. */
+  hearth?: { state: HearthState; fire?: Fire; ash?: Phaser.GameObjects.Image };
 }
-type UsableKind = 'note' | 'door' | 'inspect' | 'pickup' | 'hatch' | 'container';
-const USABLE_KINDS: readonly string[] = ['note', 'door', 'inspect', 'pickup', 'hatch', 'container'];
+type UsableKind = 'note' | 'door' | 'inspect' | 'pickup' | 'hatch' | 'container' | 'hearth';
+const USABLE_KINDS: readonly string[] = ['note', 'door', 'inspect', 'pickup', 'hatch', 'container', 'hearth'];
 /** How far (px, 2 cells) she can walk from the thing she is talking about before its bubble goes. */
 const BUBBLE_REACH = 64;
 /** Seconds the heroine stays out cold before she comes to on her own. */
@@ -131,8 +154,18 @@ export class LevelScene extends Phaser.Scene {
   loot = new LootState(items);
   private hud!: BackpackHud;
   private inventory?: InventoryPanel;
-  /** The crate being searched: progress in seconds and the little bar over it. */
-  private search?: { u: Usable; time: number; total: number; bar: Phaser.GameObjects.Graphics };
+  /** The crate being searched (or the stove being cleaned): progress in seconds and the little bar over it. */
+  private search?: { u: Usable; time: number; total: number; bar: Phaser.GameObjects.Graphics; done?: () => void };
+  /** Нора's hearts, and the plate that shows them. */
+  health = new Health(healthParams);
+  private healthHud!: HealthHud;
+  /** Seconds left of being thrown back after a bite (no steering). */
+  private hurtTime = 0;
+  /** Her swing: time since it started (the blow lands at ATTACK.hitAt), and the pipe in her hand. */
+  private attack?: { time: number; pipe?: Phaser.GameObjects.Image; landed: boolean };
+  private attackCooldown = 0;
+  private dogs: DogActor[] = [];
+  private smoke?: ChimneySmoke;
   /** Remembers the world in the save and puts it back on "Continue" (see LevelSave.ts). */
   private saver!: LevelSave;
 
@@ -149,6 +182,13 @@ export class LevelScene extends Phaser.Scene {
     this.load.image('level-basement', basementUrl);
     this.load.image('hatch-lid', hatchUrl);
     this.load.image('level-yard', yardUrl);
+    this.load.image('level-road', roadUrl);
+    this.load.image('prop-shovel', shovelUrl);
+    this.load.image('prop-ash', ashUrl);
+    this.load.image('prop-pipe', pipeSwingUrl);
+    this.load.spritesheet(HEARTS_TEXTURE, heartsUrl, { frameWidth: 9, frameHeight: 8 });
+    preloadFire(this);
+    preloadDog(this);
     for (const [path, url] of Object.entries(crateUrls)) this.load.image('crate-' + path.split('/').pop()!.replace('.png', ''), url);
     preloadItemIcons(this);
     preloadHeroine(this);
@@ -174,6 +214,11 @@ export class LevelScene extends Phaser.Scene {
     this.loot = new LootState(items);
     this.inventory = undefined;
     this.search = undefined;
+    this.health = new Health(healthParams);
+    this.hurtTime = 0;
+    this.attack = undefined;
+    this.attackCooldown = 0;
+    this.dogs = [];
 
     // Back to front: sky, far city, near city, the painted level (collisions are an invisible grid).
     this.add.image(0, 0, 'level-sky').setOrigin(0).setScrollFactor(0);
@@ -186,7 +231,13 @@ export class LevelScene extends Phaser.Scene {
     // the yard by the house (fence, tree, doghouse...), painted by tools/art/bake_yard.py over the `yard` rectangle
     const yard = level.objects.find((o) => o.type === 'yard');
     if (yard) this.add.image(yard.x, yard.y, 'level-yard').setOrigin(0).setDepth(DEPTH.yard);
+    // the road to the hospital right of the house (car, bus stop, ambulance, the gate), tools/art/bake_road.py
+    const road = level.objects.find((o) => o.type === 'road');
+    if (road) this.add.image(road.x, road.y, 'level-road').setOrigin(0).setDepth(DEPTH.yard);
     this.addHouse(level);
+    const chimney = level.objects.find((o) => o.type === 'chimney');
+    this.smoke = chimney ? new ChimneySmoke(this, chimney.x, chimney.y, DEPTH.facade + 0.1) : undefined;
+    this.addDogs(level.objects);
 
     this.addUsables(level.objects);
     createHeroineAnims(this);
@@ -195,6 +246,8 @@ export class LevelScene extends Phaser.Scene {
     this.addAsh();
     this.hud = new BackpackHud(this, this.loot.bag, () => this.openInventory());
     this.hud.hide(); // shows up once she is awake, together with the controls plate
+    this.healthHud = new HealthHud(this, this.health.params.max, this.health.hp);
+    this.healthHud.hide();
     this.prompt = new ActionPrompt(this, () => this.use());
 
     const cam = this.cameras.main;
@@ -211,12 +264,14 @@ export class LevelScene extends Phaser.Scene {
     this.keys = kb.addKeys({
       left: K.LEFT, right: K.RIGHT, up: K.UP, down: K.DOWN,
       a: K.A, d: K.D, w: K.W, s: K.S,
-      space: K.SPACE, r: K.R, g: K.G, e: K.E, esc: K.ESC, i: K.I, tab: K.TAB, enter: K.ENTER, h: K.H,
+      space: K.SPACE, r: K.R, g: K.G, e: K.E, esc: K.ESC, i: K.I, tab: K.TAB, enter: K.ENTER, h: K.H, f: K.F, q: K.Q,
     }) as Keys;
     // Stop arrows, Space and Tab from scrolling the page / moving focus away from the game.
     kb.addCapture([K.LEFT, K.RIGHT, K.UP, K.DOWN, K.SPACE, K.TAB]);
 
     this.touch = TouchControls.wanted(this) ? new TouchControls(this) : undefined;
+    this.touch?.action(this, 'F', 'attack', () => this.mode === 'play' && this.startAttack());
+    this.touch?.action(this, '+', 'heal', () => this.mode === 'play' && this.healSelf());
     // The backpack and the crates are their own section of the save. Registered before "world", so on
     // "Continue" they come back first (an old save's key, kept in "world", is then added to the backpack).
     const offLoot = services.save.register<LootSaveData>('inventory', {
@@ -358,12 +413,20 @@ export class LevelScene extends Phaser.Scene {
       const depth = side === 'outside' ? DEPTH.outsideThings : DEPTH.insideThings;
       const u: Usable = { obj, kind, side, used: false, inBasement: !!basement && rectContains(basement, obj.x, obj.y - 1) };
       if (kind === 'note') u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), 'note').setOrigin(0.5, 1).setDepth(depth);
-      if (kind === 'pickup') u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), 'key').setOrigin(0.5, 1).setDepth(depth);
+      if (kind === 'pickup') {
+        // the key lies on the ground; other things have their own sprite (`look`: the shovel stuck in the garden bed)
+        const tex = obj.props.look && this.textures.exists('prop-' + obj.props.look) ? 'prop-' + obj.props.look : 'key';
+        u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y) + (tex === 'key' ? 0 : 3), tex).setOrigin(0.5, 1).setDepth(depth);
+      }
       if (kind === 'container') {
         const table = lootTables[obj.props.loot ?? ''] ?? {};
         u.container = this.loot.containers.add(obj.name, table);
-        u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), this.crateTexture(obj, false)).setOrigin(0.5, 1).setDepth(depth);
+        // `painted`: the car's trunk and the ambulance are part of the road picture, no crate sprite
+        if (obj.props.painted !== 'yes') {
+          u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), this.crateTexture(obj, false)).setOrigin(0.5, 1).setDepth(depth);
+        }
       }
+      if (kind === 'hearth') u.hearth = this.makeHearth(obj, depth);
       // the sparkle: on the thing itself; notes and the key glint on their top, the door on its knob
       const fallback = kind === 'note' ? 'wall:5,-6' : kind === 'pickup' ? 'wall:-3,-4' : undefined;
       const glint = parseGlint(obj.props.glint ?? fallback, 'floor');
@@ -413,6 +476,7 @@ export class LevelScene extends Phaser.Scene {
       : best.kind === 'pickup' ? 'pickup.prompt'
       : best.kind === 'hatch' && this.loot.bag.has(best.obj.props.key ?? '') ? 'hatch.prompt'
       : best.kind === 'container' ? (best.container?.searched ? 'crate.open' : 'crate.search')
+      : best.kind === 'hearth' ? this.hearthPrompt(best)
       : 'inspect.prompt';
     this.prompt.show(t(key + touch), best.obj.x, best.obj.y - 76);
   }
@@ -427,6 +491,7 @@ export class LevelScene extends Phaser.Scene {
     else if (u.kind === 'pickup') this.pickUp(u);
     else if (u.kind === 'hatch') this.tryHatch(u);
     else if (u.kind === 'container') this.startSearch(u);
+    else if (u.kind === 'hearth') this.useHearth(u);
     else this.say(t(u.obj.props.text ?? ''), u.obj);
     this.saver.save(true);
   }
@@ -499,9 +564,10 @@ export class LevelScene extends Phaser.Scene {
     }
     s.time += dt;
     this.drawSearchBar();
-    // the crate rattles a little while she rummages in it
-    const sprite = s.u.sprite;
-    if (sprite) sprite.x = Math.round(s.u.obj.x) + (Math.floor(s.time * 14) % 3 === 0 ? 1 : 0);
+    // the crate rattles a little while she rummages in it (the ash heap shrinks under the shovel)
+    const sprite = s.u.sprite ?? s.u.hearth?.ash;
+    if (sprite) sprite.x = Math.round(s.u.obj.x) + (s.u.hearth ? 6 : 0) + (Math.floor(s.time * 14) % 3 === 0 ? 1 : 0);
+    if (s.done && s.u.hearth?.ash) s.u.hearth.ash.setScale(1, Math.max(0.2, 1 - s.time / s.total));
     if (s.time >= s.total) this.finishSearch();
   }
 
@@ -522,6 +588,7 @@ export class LevelScene extends Phaser.Scene {
     if (!s) return;
     s.bar.destroy();
     if (s.u.sprite) s.u.sprite.x = Math.round(s.u.obj.x);
+    if (s.u.hearth?.ash) s.u.hearth.ash.x = Math.round(s.u.obj.x) + 6;
     this.search = undefined;
     this.mode = 'play';
   }
@@ -530,6 +597,10 @@ export class LevelScene extends Phaser.Scene {
     const s = this.search!;
     const u = s.u;
     this.cancelSearch();
+    if (s.done) {
+      s.done();
+      return;
+    }
     u.container!.search(Math.random);
     u.used = true;
     u.sparkle?.destroy();
@@ -580,6 +651,232 @@ export class LevelScene extends Phaser.Scene {
         this.time.delayedCall(0, () => (this.mode = 'play'));
       },
     });
+  }
+
+  // ---------- fire: the fireplace upstairs, the choked stove in the boiler room ----------
+
+  /** A hearth's look: flames (hidden until lit) and, in front of a choked stove, a heap of ash. */
+  private makeHearth(obj: LevelObject, depth: number): NonNullable<Usable['hearth']> {
+    const stove = !!obj.props.dirty;
+    // the fireplace's firebox is drawn 1 px right of its point; the stove's fire door is 37 px above the floor
+    const fire = stove ? new Fire(this, obj.x, obj.y - 26, depth + 0.05, true) : new Fire(this, obj.x + 1, obj.y - 1, depth + 0.05);
+    fire.setVisible(false);
+    const ash = stove ? this.add.image(Math.round(obj.x) + 6, Math.round(obj.y), 'prop-ash').setOrigin(0.5, 1).setDepth(depth + 0.1) : undefined;
+    return { state: stove ? 'dirty' : 'cold', fire, ash };
+  }
+
+  /** What E does at a hearth, said on the plate over it. */
+  private hearthPrompt(u: Usable): string {
+    const h = u.hearth!;
+    const has = (id?: string) => !!id && this.loot.bag.has(id);
+    if (h.state === 'dirty' && has(u.obj.props.dirty)) return 'hearth.clean';
+    if (h.state === 'cold' && has(u.obj.props.fuel) && has(u.obj.props.igniter)) return 'hearth.light';
+    return 'inspect.prompt';
+  }
+
+  /**
+   * E at the fireplace or the stove. Choked with ash: with the shovel she cleans it out (a bar, like searching),
+   * without it she only says what it needs. Clean and cold: a plank and the matches light it (the plank burns,
+   * the matches stay: a box has plenty). Burning: just warmth.
+   */
+  private useHearth(u: Usable): void {
+    const h = u.hearth!;
+    const key = `hearth.${u.obj.name}`;
+    const { fuel = '', igniter = '', dirty = '' } = u.obj.props;
+    u.used = false; // keeps glinting until it burns
+    if (h.state === 'lit') {
+      u.used = true;
+      this.say(t(`${key}.burning`), u.obj);
+      return;
+    }
+    if (h.state === 'dirty') {
+      if (!this.loot.bag.has(dirty)) {
+        this.say(t(u.obj.props.text ?? key), u.obj, 'warn');
+        return;
+      }
+      this.startWork(u, CLEAN_TIME, () => {
+        h.state = 'cold';
+        const ash = h.ash;
+        h.ash = undefined;
+        if (ash) this.tweens.add({ targets: ash, alpha: 0, duration: 300, onComplete: () => ash.destroy() });
+        this.say(t(`${key}.cleaned`), u.obj, 'item');
+        services.analytics.track('hearth_cleaned', { hearth: u.obj.name });
+        this.saver.save(true);
+      });
+      return;
+    }
+    const hasFuel = this.loot.bag.has(fuel);
+    const hasFire = this.loot.bag.has(igniter);
+    if (!hasFuel || !hasFire) {
+      const line = hasFire ? `${key}.noFuel` : hasFuel ? `${key}.noFire` : dirty ? `${key}.clean` : (u.obj.props.text ?? key);
+      this.say(t(line), u.obj, 'warn');
+      return;
+    }
+    this.loot.bag.remove(fuel, 1);
+    this.hud.refresh();
+    this.lightHearth(u, false);
+    this.say(t(`${key}.lit`), u.obj, 'item');
+    services.analytics.track('hearth_lit', { hearth: u.obj.name });
+  }
+
+  private lightHearth(u: Usable, instant: boolean): void {
+    const h = u.hearth!;
+    h.state = 'lit';
+    u.used = true;
+    h.ash?.destroy();
+    h.ash = undefined;
+    h.fire?.setVisible(true);
+    if (!instant) h.fire?.ignite(this);
+    u.sparkle?.destroy();
+    u.sparkle = undefined;
+    if (this.smoke) this.smoke.burning = true;
+  }
+
+  /** She works at something with a tool: kneels, a bar fills over it (moving cancels), then `done`. */
+  private startWork(u: Usable, seconds: number, done: () => void): void {
+    this.mode = 'searching';
+    this.hero.vx = 0;
+    this.hero.facing = u.obj.x >= this.hero.centerX ? 1 : -1;
+    this.prompt.hide();
+    const bar = this.add.graphics().setDepth(9);
+    this.search = { u, time: 0, total: seconds, bar, done };
+    this.drawSearchBar();
+  }
+
+  // ---------- danger: the dog, her hearts, her pipe ----------
+
+  /** Dogs from the map: each lies at its point and hunts her between its `from` and `to`. */
+  private addDogs(objects: LevelObject[]): void {
+    for (const o of objects) {
+      if (o.type !== 'dog') continue;
+      const range = { from: Number(o.props.from ?? o.x - 400), to: Number(o.props.to ?? o.x + 400) };
+      this.dogs.push(new DogActor(this, dogParams, { x: o.x, y: o.y }, range, DEPTH.dog));
+    }
+  }
+
+  private dogEvents(actor: DogActor, events: DogEvent[]): void {
+    for (const e of events) {
+      if (e === 'bite') this.hurt(actor.dog.params.biteDamage, actor.dog.facing);
+      if (e === 'growl') services.analytics.track('dog_noticed', {});
+      if (e === 'fled') {
+        this.say(t('dog.fled'), { x: this.hero.centerX, y: this.hero.bottom }, 'look');
+        services.analytics.track('dog_fled', {});
+        this.saver.save(true);
+      }
+    }
+  }
+
+  /** A bite: a heart less, she is thrown back, the screen flashes red. At zero she passes out. */
+  private hurt(amount: number, dir: 1 | -1): void {
+    if (this.mode !== 'play' && this.mode !== 'searching') return;
+    if (!this.health.damage(amount)) return;
+    if (this.mode === 'searching') this.cancelSearch();
+    this.healthHud.set(this.health.hp);
+    this.hero.vx = HURT.knockX * dir;
+    if (this.hero.onGround) this.hero.vy = HURT.knockY;
+    this.hurtTime = HURT.stun;
+    this.cameras.main.shake(140, 0.006);
+    this.cameras.main.flash(160, 160, 40, 30);
+    services.analytics.track('hero_hurt', { hp: this.health.hp });
+    if (this.health.dead) this.passOut();
+  }
+
+  /** Too many bites: the screen goes dark, and she comes to on the porch by the front door (nothing is lost). */
+  private passOut(): void {
+    this.mode = 'down';
+    this.prompt.hide();
+    this.endAttack();
+    services.analytics.track('hero_down', {});
+    const cam = this.cameras.main;
+    cam.fadeOut(900, 0, 0, 0);
+    cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+      this.hero.respawn();
+      this.setInside(false, true);
+      this.health.reset(healthParams.respawnHp);
+      this.healthHud.set(this.health.hp);
+      for (const d of this.dogs) d.dog.state !== 'gone' && (d.dog.state = 'return');
+      this.syncSprite();
+      cam.centerOn(this.sprite.x, this.sprite.y);
+      cam.fadeIn(1200, 0, 0, 0);
+      this.mode = 'play';
+      this.say(t('hp.wake'), { x: this.hero.centerX, y: this.hero.bottom });
+      this.saver.save(true);
+    });
+  }
+
+  /** Q: patch herself up with the smallest thing that is enough (a bandage, or the medkit when badly hurt). */
+  private healSelf(): void {
+    const here = { x: this.hero.centerX, y: this.hero.bottom };
+    if (this.health.full) {
+      this.say(t('hp.full'), here);
+      return;
+    }
+    const missing = this.health.params.max - this.health.hp;
+    const healers = items.filter((i) => i.heal && this.loot.bag.has(i.id)).sort((a, b) => a.heal! - b.heal!);
+    const pick = healers.find((i) => i.heal! >= missing) ?? healers[healers.length - 1];
+    if (!pick) {
+      this.say(t('hp.nothing'), here, 'warn');
+      return;
+    }
+    this.loot.bag.remove(pick.id, 1);
+    this.hud.refresh();
+    this.health.heal(pick.heal!);
+    this.healthHud.set(this.health.hp);
+    this.say(t('hp.healed'), here, 'item');
+    services.analytics.track('hero_heal', { item: pick.id, hp: this.health.hp });
+    this.saver.save(true);
+  }
+
+  /** F: a swing of the pipe if she carries one, otherwise a kick. The blow lands a moment later. */
+  private startAttack(): void {
+    if (this.attack || this.attackCooldown > 0 || this.hero.climbing || this.hero.crouching) return;
+    this.attackCooldown = ATTACK.cooldown;
+    const withPipe = this.loot.bag.has(ATTACK.pipe.item);
+    const pipe = withPipe ? this.add.image(0, 0, 'prop-pipe').setOrigin(0.1, 0.5).setDepth(DEPTH.hero + 0.1) : undefined;
+    this.attack = { time: 0, pipe, landed: false };
+    this.placePipe();
+  }
+
+  private updateAttack(dt: number): void {
+    this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    const a = this.attack;
+    if (!a) return;
+    a.time += dt;
+    this.placePipe();
+    if (!a.landed && a.time >= ATTACK.hitAt) {
+      a.landed = true;
+      const blow = a.pipe ? ATTACK.pipe : ATTACK.kick;
+      const f = this.hero.facing;
+      const reachX = this.hero.centerX + f * blow.reach;
+      for (const d of this.dogs) {
+        const dog = d.dog;
+        if (!dog.active) continue;
+        const inFront = f > 0 ? dog.x < reachX && dog.x + dog.params.width > this.hero.centerX - 4 : dog.x + dog.params.width > reachX && dog.x < this.hero.centerX + 4;
+        const level = dog.y < this.hero.bottom && dog.bottom > this.hero.bottom - this.hero.params.height;
+        if (inFront && level && dog.hit(blow.damage, f)) {
+          this.cameras.main.shake(80, 0.004);
+          services.analytics.track('dog_hit', { weapon: a.pipe ? 'pipe' : 'kick', hp: dog.hp });
+        }
+      }
+    }
+    if (a.time >= 0.22) this.endAttack();
+  }
+
+  /** The pipe swings from over her shoulder down in front of her. */
+  private placePipe(): void {
+    const a = this.attack;
+    if (!a?.pipe) return;
+    const f = this.hero.facing;
+    const k = Math.min(1, a.time / 0.16);
+    const angle = -110 + 140 * k; // degrees, for facing right
+    a.pipe.setPosition(Math.round(this.hero.centerX + f * 6), Math.round(this.hero.bottom - 38));
+    a.pipe.setFlipX(f < 0).setOrigin(f > 0 ? 0.1 : 0.9, 0.5);
+    a.pipe.setAngle(f > 0 ? angle : -angle);
+  }
+
+  private endAttack(): void {
+    this.attack?.pipe?.destroy();
+    this.attack = undefined;
   }
 
   /** The hatch: without the key it is just locked; with it, the padlock comes off and the ladder down opens. */
@@ -734,6 +1031,8 @@ export class LevelScene extends Phaser.Scene {
       }
       if (Phaser.Input.Keyboard.JustDown(k.e)) this.use();
       if (J(k.i) || J(k.tab)) this.openInventory();
+      if (J(k.f)) this.startAttack();
+      if (J(k.q)) this.healSelf();
     }
     if (this.mode === 'searching') this.updateSearch(deltaMs / 1000);
     if (this.mode === 'asleep') {
@@ -741,10 +1040,14 @@ export class LevelScene extends Phaser.Scene {
       if (this.asleepTime > ASLEEP_FOR) this.wakeUp();
     }
 
-    const input = this.mode === 'play' ? this.readInput() : { left: false, right: false, up: false, down: false, jump: false };
+    const steer = this.mode === 'play' && this.hurtTime <= 0;
+    const input = steer ? this.readInput() : { left: false, right: false, up: false, down: false, jump: false };
     // Cap the catch-up so a background tab does not fast-forward the hero.
     this.acc = Math.min(this.acc + deltaMs / 1000, 0.1);
     const grid = this.activeGrid;
+    const dogEvents = this.dogs.map(() => [] as DogEvent[]);
+    // the dogs live in the street: their own collisions, never the inside of the house
+    const target = { centerX: 0, bottom: 0, height: 0, hidden: this.inside || this.mode === 'down' || this.mode === 'asleep' || this.mode === 'waking' };
     while (this.acc >= STEP) {
       for (const ev of this.hero.step(input, grid, STEP)) {
         if (ev === 'fell-out') {
@@ -752,9 +1055,24 @@ export class LevelScene extends Phaser.Scene {
           this.setInside(false, true);
         }
       }
+      target.centerX = this.hero.centerX;
+      target.bottom = this.hero.bottom;
+      target.height = this.hero.height;
+      this.dogs.forEach((d, i) => dogEvents[i].push(...d.step(target, this.grid, STEP)));
       this.acc -= STEP;
     }
+    const dt = deltaMs / 1000;
+    this.hurtTime = Math.max(0, this.hurtTime - dt);
+    this.health.update(dt);
+    this.dogs.forEach((d, i) => {
+      d.draw(dogEvents[i]);
+      this.dogEvents(d, dogEvents[i]);
+    });
+    this.updateAttack(dt);
+    this.updateFires(dt);
     this.syncSprite();
+    // blinks while a bite cannot hurt her again
+    this.sprite.setAlpha(this.health.invulnerable && Math.floor(this.time.now / 80) % 2 === 0 ? 0.35 : 1);
     this.saver.update(deltaMs / 1000);
     this.updateRooms();
     this.updatePrompt();
@@ -766,6 +1084,20 @@ export class LevelScene extends Phaser.Scene {
     for (const l of this.layers) l.sprite.tilePositionX = Math.round(scrollX * l.factor);
     this.moveAsh(deltaMs / 1000, scrollX - this.lastScrollX);
     this.lastScrollX = scrollX;
+  }
+
+  /** Flames flicker; the stove down in the basement (its fire and its ash) is seen only while the basement is. */
+  private updateFires(dt: number): void {
+    const basementShown = !!this.house?.basement?.image.visible;
+    for (const u of this.usables) {
+      const h = u.hearth;
+      if (!h) continue;
+      const seen = !u.inBasement || basementShown;
+      h.fire?.setVisible(seen && h.state === 'lit');
+      h.ash?.setVisible(seen);
+      if (h.state === 'lit') h.fire?.update(dt);
+    }
+    this.smoke?.update(dt);
   }
 
   /** Collisions in force: inside the house its walls and floors count, in the street you walk past the facade. */
@@ -804,6 +1136,7 @@ export class LevelScene extends Phaser.Scene {
   /** Once she is up: the backpack in the top-left corner and the controls plate in the top-right (if hints are on). */
   private showHint(): void {
     this.hud.show();
+    this.healthHud.show();
     if (this.controls || this.touch || !services.settings.get().showHints) return;
     this.controls = new ControlsPanel(this);
   }
@@ -871,6 +1204,9 @@ export class LevelScene extends Phaser.Scene {
       hatchOpen: this.hatchOpen,
       used: this.usables.filter((u) => u.used).map(usableId),
       rooms: this.house?.rooms.visitedIds ?? [],
+      hearths: Object.fromEntries(this.usables.filter((u) => u.hearth).map((u) => [u.obj.name, u.hearth!.state])),
+      hp: this.health.hp,
+      dogsGone: this.dogs.flatMap((d, i) => (d.dog.active ? [] : [String(i)])),
     };
   }
 
@@ -901,6 +1237,20 @@ export class LevelScene extends Phaser.Scene {
         u.sparkle = undefined;
       }
     }
+    for (const u of this.usables) {
+      const state = w.hearths?.[u.obj.name];
+      if (!u.hearth || !state) continue;
+      if (state === 'lit') this.lightHearth(u, true);
+      else if (state === 'cold') {
+        u.hearth.state = 'cold';
+        u.hearth.ash?.destroy();
+        u.hearth.ash = undefined;
+      }
+    }
+    if (typeof w.hp === 'number' && w.hp > 0) this.health.reset(w.hp);
+    this.healthHud.set(this.health.hp);
+    const gone = new Set(w.dogsGone ?? []);
+    this.dogs.forEach((d, i) => gone.has(String(i)) && d.remove());
     // saves from before the backpack kept carried things here (only the basement key)
     for (const item of w.items ?? []) if (!this.loot.bag.has(item)) this.loot.bag.add(item, 1);
     this.syncCrates();
