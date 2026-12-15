@@ -1,5 +1,8 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, UI_SCALE } from '../config';
+import { SceneLighting } from './art/lighting';
+import { addArt, addStrip, artHeight, loadArt, scrollStrip } from './art/hd';
+import { asBackdrop, installPixelView, viewLeft, type PixelView } from './pixelView';
 import { items, lootTables, note, t } from '../content';
 import heroParams from '../content/hero.json';
 import { Hero, type HeroInput, type HeroState } from '../core/platformer/hero';
@@ -11,9 +14,9 @@ import type { Inventory } from '../core/inventory';
 import { LevelSave, type HeroSpot, type WorldState } from './LevelSave';
 import startLevel from '../assets/levels/start.json';
 import worldUrl from '../assets/levels/start/world.png';
-import skyUrl from '../assets/levels/start/sky.png';
-import cityFarUrl from '../assets/levels/start/city_far.png';
-import cityNearUrl from '../assets/levels/start/city_near.png';
+import skyUrl from '../assets/levels/start/sky@2x.png';
+import cityFarUrl from '../assets/levels/start/city_far@2x.png';
+import cityNearUrl from '../assets/levels/start/city_near@2x.png';
 import interiorUrl from '../assets/levels/start/interior.png';
 import facadeUrl from '../assets/levels/start/facade.png';
 import basementUrl from '../assets/levels/start/basement.png';
@@ -172,6 +175,10 @@ export class LevelScene extends Phaser.Scene {
   private smoke?: ChimneySmoke;
   /** Remembers the world in the save and puts it back on "Continue" (see LevelSave.ts). */
   private saver!: LevelSave;
+  /** Backdrop, world and UI cameras on the 2× canvas. */
+  private view!: PixelView;
+  /** Dynamic light: dimmer inside the house, warm around a burning hearth. */
+  private lighting!: SceneLighting;
 
   constructor() {
     super('Level');
@@ -179,8 +186,8 @@ export class LevelScene extends Phaser.Scene {
 
   preload(): void {
     this.load.image('level-world', worldUrl);
-    this.load.image('level-sky', skyUrl);
-    for (const l of PARALLAX) this.load.image(l.key, l.url);
+    loadArt(this, 'level-sky', skyUrl);
+    for (const l of PARALLAX) loadArt(this, l.key, l.url);
     this.load.image('level-interior', interiorUrl);
     this.load.image('level-facade', facadeUrl);
     this.load.image('level-basement', basementUrl);
@@ -224,11 +231,12 @@ export class LevelScene extends Phaser.Scene {
     this.attackCooldown = 0;
     this.dogs = [];
 
+    this.lighting = new SceneLighting(this);
     // Back to front: sky, far city, near city, the painted level (collisions are an invisible grid).
-    this.add.image(0, 0, 'level-sky').setOrigin(0).setScrollFactor(0);
+    asBackdrop(addArt(this, 0, 0, 'level-sky').setOrigin(0).setScrollFactor(0));
     this.layers = PARALLAX.map((l) => {
-      const h = this.textures.get(l.key).getSourceImage().height;
-      const sprite = this.add.tileSprite(0, GAME_HEIGHT - SKYLINE_LIFT - h, GAME_WIDTH, h, l.key).setOrigin(0).setScrollFactor(0);
+      const h = artHeight(this, l.key);
+      const sprite = asBackdrop(addStrip(this, 0, GAME_HEIGHT - SKYLINE_LIFT - h, GAME_WIDTH, l.key).setOrigin(0).setScrollFactor(0));
       return { sprite, factor: l.factor };
     });
     this.add.image(0, 0, 'level-world').setOrigin(0);
@@ -246,6 +254,7 @@ export class LevelScene extends Phaser.Scene {
     this.addUsables(level.objects);
     createHeroineAnims(this);
     this.sprite = this.add.sprite(0, 0, HEROINE.texture, 0).setOrigin(0.5, 1).setDepth(DEPTH.hero);
+    this.lighting.lit(this.sprite);
     this.syncSprite();
     this.addAsh();
     this.hud = new BackpackHud(this, this.loot.bag, () => this.openInventory());
@@ -258,6 +267,7 @@ export class LevelScene extends Phaser.Scene {
     cam.setBackgroundColor('#3a1c2c');
     cam.setBounds(0, 0, this.grid.pixelWidth, this.grid.pixelHeight);
     cam.setRoundPixels(true);
+    this.view = installPixelView(this);
     // The opening frames the place given by the `camera` point (the whole house), then drifts to the heroine.
     const view = level.objects.find((o) => o.type === 'camera');
     const offsetX = this.mode === 'play' || !view ? 0 : this.sprite.x - view.x;
@@ -292,10 +302,10 @@ export class LevelScene extends Phaser.Scene {
       this.mode = 'play';
       this.showHint();
       cam.setFollowOffset(0, 0);
-      cam.fadeIn(500, 0, 0, 0);
+      this.view.fadeIn(500);
     } else if (this.mode === 'asleep') {
       playHeroineScene(this.sprite, 'asleep');
-      cam.fadeIn(2500, 0, 0, 0);
+      this.view.fadeIn(2500);
       // Any key or tap wakes her up sooner.
       kb.once('keydown', () => this.wakeUp());
       this.input.once('pointerdown', () => this.wakeUp());
@@ -326,7 +336,7 @@ export class LevelScene extends Phaser.Scene {
     this.house = undefined;
     if (!level.house) return;
     const { area, grid } = level.house;
-    this.add.image(area.x, area.y, 'level-interior').setOrigin(0).setDepth(DEPTH.interior);
+    this.lighting.lit(this.add.image(area.x, area.y, 'level-interior').setOrigin(0).setDepth(DEPTH.interior));
     const list = level.objects
       .filter((o) => o.type === 'room')
       .map((o) => ({ id: o.name, label: o.props.label ?? o.name, x: o.x, y: o.y, width: o.width, height: o.height }));
@@ -345,6 +355,7 @@ export class LevelScene extends Phaser.Scene {
     if (level.house.basement) {
       const b = level.house.basement;
       const image = this.add.image(b.x, b.y, 'level-basement').setOrigin(0).setDepth(DEPTH.interior).setVisible(false);
+      this.lighting.lit(image);
       const below = list.filter((r) => rectContains(b, r.x + 1, r.y + 1)).map((r) => covers.get(r.id)!.setVisible(false));
       basement = { area: b, image, covers: below };
     }
@@ -829,8 +840,7 @@ export class LevelScene extends Phaser.Scene {
     this.endAttack();
     services.analytics.track('hero_down', {});
     const cam = this.cameras.main;
-    cam.fadeOut(900, 0, 0, 0);
-    cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+    this.view.fadeOut(900, () => {
       this.hero.respawn();
       this.setInside(false, true);
       this.health.reset(healthParams.respawnHp);
@@ -838,7 +848,7 @@ export class LevelScene extends Phaser.Scene {
       for (const d of this.dogs) d.dog.state !== 'gone' && (d.dog.state = 'return');
       this.syncSprite();
       cam.centerOn(this.sprite.x, this.sprite.y);
-      cam.fadeIn(1200, 0, 0, 0);
+      this.view.fadeIn(1200);
       this.mode = 'play';
       this.say(t('hp.wake'), { x: this.hero.centerX, y: this.hero.bottom });
       this.saver.save(true);
@@ -946,6 +956,7 @@ export class LevelScene extends Phaser.Scene {
     const house = this.house;
     if (!house || inside === this.inside) return;
     this.inside = inside;
+    this.lighting.setInside(inside, instant);
     this.hero.vx = 0;
     this.tweens.killTweensOf(house.facade);
     if (instant) house.facade.setAlpha(inside ? 0 : 1);
@@ -1123,8 +1134,8 @@ export class LevelScene extends Phaser.Scene {
     this.updateSparkles(deltaMs / 1000);
     this.dropCaptionIfAway();
     this.placeCaption();
-    const scrollX = this.cameras.main.scrollX;
-    for (const l of this.layers) l.sprite.tilePositionX = Math.round(scrollX * l.factor);
+    const scrollX = viewLeft(this.cameras.main);
+    for (const l of this.layers) scrollStrip(l.sprite, scrollX * l.factor);
     this.moveAsh(deltaMs / 1000, scrollX - this.lastScrollX);
     this.lastScrollX = scrollX;
   }

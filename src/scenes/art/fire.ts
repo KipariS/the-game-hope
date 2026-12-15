@@ -2,6 +2,7 @@
 // the chimney while anything burns.
 import Phaser from 'phaser';
 import fireUrl from '../../assets/sprites/props/fire_40x44_6f.png';
+import { FireLight } from './lighting';
 
 const FIRE = 'prop-fire';
 const GLOW = 'fire-glow';
@@ -36,6 +37,10 @@ function createFireAssets(scene: Phaser.Scene): void {
 export class Fire {
   private readonly flames: Phaser.GameObjects.Sprite;
   private readonly glow: Phaser.GameObjects.Image;
+  /** Real light on the lit objects around (the room, the heroine); the glow sprite stays for Canvas. */
+  private readonly light: FireLight;
+  private readonly lightLevel = { v: 0 };
+  private readonly glowMax: number;
   private t = Math.random() * 10;
 
   constructor(scene: Phaser.Scene, x: number, y: number, depth: number, small = false) {
@@ -50,6 +55,10 @@ export class Fire {
       .setBlendMode(Phaser.BlendModes.ADD)
       .setScale(small ? 1.2 : 1.5);
     this.flames.anims.setProgress(Math.random());
+    this.light = small ? new FireLight(scene, x, y + 10, 160, 0.6) : new FireLight(scene, x, y - 26, 300, 0.7);
+    // with real light (WebGL) the painted glow only adds a soft haze in front of the firebox
+    this.glowMax = scene.sys.renderer.type === Phaser.WEBGL ? 0.35 : 1;
+    this.glow.setAlpha(this.glowMax);
   }
 
   /** Lit with a match: the flames grow from the embers. */
@@ -58,18 +67,24 @@ export class Fire {
     this.flames.setScale(this.flames.scaleX, 0.1);
     this.glow.setAlpha(0);
     scene.tweens.add({ targets: this.flames, scaleY: sy, duration: 900, ease: 'Back.easeOut' });
-    scene.tweens.add({ targets: this.glow, alpha: 1, duration: 1200 });
+    scene.tweens.add({ targets: this.glow, alpha: this.glowMax, duration: 1200 });
+    this.lightLevel.v = 0;
+    scene.tweens.add({ targets: this.lightLevel, v: 1, duration: 1400, onUpdate: () => this.light.set(this.lightLevel.v) });
   }
 
   setVisible(on: boolean): void {
     this.flames.setVisible(on);
     this.glow.setVisible(on);
+    if (!on) this.light.set(0);
+    else if (this.lightLevel.v === 0) this.light.set((this.lightLevel.v = 1));
+    else this.light.set(this.lightLevel.v);
   }
 
   /** The glow breathes with the flames. */
   update(dt: number): void {
     this.t += dt;
-    if (this.glow.alpha > 0.5) this.glow.setAlpha(0.85 + 0.15 * Math.sin(this.t * 9) * Math.sin(this.t * 2.3));
+    this.light.update(dt);
+    if (this.glow.alpha > 0.5 * this.glowMax) this.glow.setAlpha(this.glowMax * (0.85 + 0.15 * Math.sin(this.t * 9) * Math.sin(this.t * 2.3)));
   }
 }
 

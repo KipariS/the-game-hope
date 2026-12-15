@@ -4,9 +4,7 @@ Run:  python3 tools/art/bake_level.py [level-name]      (default: start)
 Reads: src/assets/levels/<level>.json  (tile property `material` says what to paint)
 Writes src/assets/levels/<level>/:
   world.png     everything the hero stands on and walks past, level-sized, transparent sky and windows
-  sky.png       1600x900 sunset sky with the sun (does not scroll)
-  city_far.png  far skyline, tiles horizontally (scrolls slowly)
-  city_near.png near ruins, tiles horizontally; only 3 lit windows (+1 far away): people still live there
+  (sky and distant city: tools/art/bake_sky2x.py)
   roof          background cells with material `roof` get a gable roof with a chimney (decoration)
 
 Collisions stay on the 32 px grid, but nothing here is drawn per tile: edges are broken
@@ -803,69 +801,5 @@ out_dir = ROOT / f'src/assets/levels/{LEVEL}'
 out_dir.mkdir(exist_ok=True)
 img.save(out_dir / 'world.png', optimize=True)
 
-# ------------------------------------------------------------------ sky
-HORIZON = 750       # screen y where the sky is brightest
-sky = Image.new('RGBA', (SCREEN_W, SCREEN_H))
-sp = sky.load()
-BANDS = ['city', 'sky4', 'sky3', 'sky2', 'sky1', 'sky1']
-for y in range(SCREEN_H):
-    t = min(len(BANDS) - 1.001, max(0, y / HORIZON * (len(BANDS) - 1)))
-    i, f = int(t), t - int(t)
-    for x in range(SCREEN_W):
-        sp[x, y] = rgba(BANDS[i + 1] if dith(x, y, f) else BANDS[i])
-sd = ImageDraw.Draw(sky)
-SUN = (1180, 600)
-sd.ellipse((SUN[0] - 52, SUN[1] - 52, SUN[0] + 52, SUN[1] + 52), fill=rgba('sky1'))
-sd.ellipse((SUN[0] - 44, SUN[1] - 44, SUN[0] + 44, SUN[1] + 44), fill=rgba('light'))
-sky.save(out_dir / 'sky.png', optimize=True)
-
-
-# ------------------------------------------------------------------ skylines (wrap horizontally)
-def skyline(seed, width, height, base, hmin, hmax, wmin, wmax, col, cut, lit, visible_to):
-    """`lit` = how many windows glow in the whole strip (Ваня: 3-4 per screen at most, so it feels like
-    a few people still live there). Each sits on a tall building, above `visible_to` (where the ground
-    in front starts to cover the strip), spread evenly along the width."""
-    im = Image.new('RGBA', (width, height), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(im)
-    rnd = random.Random(seed)
-    x = 0
-    towers = []
-    while x < width:
-        bw, bh = rnd.randint(wmin, wmax), rnd.randint(hmin, hmax)
-        top = base - bh
-        for ox in (0, -width):
-            sd.rectangle((x + ox, top, x + bw + ox, height), fill=rgba(col))
-        r = rnd.random()
-        for ox in (0, -width):
-            if r < .3:
-                sd.polygon([(x + ox, top), (x + bw + ox, top), (x + ox + rnd.randint(0, bw), top - rnd.randint(6, 18))],
-                           fill=rgba(col))
-            elif r < .45:
-                ax = x + ox + rnd.randint(4, max(5, bw - 4))
-                sd.line((ax, top, ax + rnd.randint(-4, 4), top - rnd.randint(10, 26)), fill=rgba(col), width=2)
-        if .45 <= r < .62:   # a bite taken out of the roof
-            bx = x + rnd.randint(0, bw // 2)
-            for ox in (0, -width):
-                sd.polygon([(bx + ox, top - 1), (bx + bw // 2 + ox, top - 1), (bx + bw // 3 + ox, top + rnd.randint(8, 20))],
-                           fill=(0, 0, 0, 0))
-        towers.append((x, top, bw))
-        x += bw + rnd.randint(-4, 8)
-    for i in range(lit):
-        want = width * (i + .5) / lit
-        tall = [t for t in towers if t[1] + 22 < visible_to and t[0] + t[2] < width and t[2] >= 14]
-        bx, top, bw = min(tall, key=lambda t: abs(t[0] + t[2] / 2 - want))
-        towers.remove((bx, top, bw))
-        wx = bx + rnd.randint(3, bw - 10)
-        wy = rnd.randint(top + 10, min(visible_to - 14, top + 30))
-        sd.rectangle((wx - 2, wy - 2, wx + 7, wy + 9), fill=rgba('sky3'))       # faint glow around the frame
-        sd.rectangle((wx, wy, wx + 5, wy + 7), fill=rgba('sky1'))
-        sd.rectangle((wx + 1, wy + 1, wx + 4, wy + 3), fill=rgba('light'))
-        sd.line((wx, wy + 4, wx + 5, wy + 4), fill=rgba(col))                    # window cross
-        sd.line((wx + 3, wy, wx + 3, wy + 7), fill=rgba(col))
-    return im
-
-
-# Both strips are exactly one screen wide, so a screen never shows more than 3 + 1 lit windows.
-skyline(11, SCREEN_W, 420, 200, 70, 200, 20, 56, 'sky4', 'sky2', 1, 190).save(out_dir / 'city_far.png', optimize=True)
-skyline(12, SCREEN_W, 300, 100, 30, 140, 16, 40, 'city', 'sky3', 3, 74).save(out_dir / 'city_near.png', optimize=True)
+# The sky and the distant city are baked at 2x by tools/art/bake_sky2x.py.
 print(f'baked {LEVEL}: world {W}x{H}, {len(windows) if xs else 0} windows')
