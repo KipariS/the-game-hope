@@ -13,5 +13,8 @@
   "jumpBufferTime": 0.1,
   "climbSpeed": 120,
   "crouchHeight": 28,
-  "crouchSpeed": 60
+  "crouchSpeed": 60,
+  "stepHeight": 32,
+  "mantleReach": 100,
+  "mantleTime": 0.45
 }

@@ -100,6 +100,13 @@
       ],
       "fps": 8,
       "pixelsPerCycle": 44
+    },
+    "mantle": {
+      "sheet": "run",
+      "frames": [
+        5
+      ],
+      "fps": 1
     }
   },
   "_scenes": "One-off animations for story moments (not tied to movement). repeat: -1 = loop.",

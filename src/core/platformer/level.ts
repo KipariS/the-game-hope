@@ -1,7 +1,11 @@
 // Level geometry for game rules. Built from a Tiled JSON map, knows nothing about Phaser.
 
 /** What a tile means for movement. Set in Tiled as the tile property `kind`. */
-export type TileKind = 'empty' | 'solid' | 'platform' | 'ladder';
+/**
+ * `slope_up` rises to the right (/), `slope_down` falls to the right (\): a 45° ramp inside the tile.
+ * The tile under a slope should be solid.
+ */
+export type TileKind = 'empty' | 'solid' | 'platform' | 'ladder' | 'slope_up' | 'slope_down';
 
 export interface Point {
   x: number;
@@ -28,9 +32,9 @@ export class LevelGrid {
     private readonly kinds: TileKind[],
   ) {}
 
-  /** Builds a grid from rows of characters: `#` solid, `-` platform, `H` ladder, anything else empty. */
+  /** Builds a grid from rows of characters: `#` solid, `-` platform, `H` ladder, `/` and `\` slopes, anything else empty. */
   static fromAscii(rows: string[], tileSize = 16): LevelGrid {
-    const map: Record<string, TileKind> = { '#': 'solid', '-': 'platform', H: 'ladder' };
+    const map: Record<string, TileKind> = { '#': 'solid', '-': 'platform', H: 'ladder', '/': 'slope_up', '\\': 'slope_down' };
     const width = Math.max(...rows.map((r) => r.length));
     const kinds: TileKind[] = [];
     for (const row of rows) for (let x = 0; x < width; x++) kinds.push(map[row[x] ?? '.'] ?? 'empty');
@@ -41,6 +45,15 @@ export class LevelGrid {
   kindAt(tx: number, ty: number): TileKind {
     if (tx < 0 || tx >= this.width || ty < 0 || ty >= this.height) return 'empty';
     return this.kinds[ty * this.width + tx];
+  }
+
+  /** The ground line of a slope tile at pixel x (pixel y), or undefined if the tile is not a slope. */
+  slopeSurface(tx: number, ty: number, px: number): number | undefined {
+    const kind = this.kindAt(tx, ty);
+    if (kind !== 'slope_up' && kind !== 'slope_down') return undefined;
+    const ts = this.tileSize;
+    const lx = Math.min(ts, Math.max(0, px - tx * ts));
+    return (ty + 1) * ts - (kind === 'slope_up' ? lx : ts - lx);
   }
 
   /** The top tile of a ladder also works as a floor, so you can stand on it and climb down. */
@@ -124,7 +137,7 @@ export interface ParsedLevel {
   house?: { area: Rect; grid: LevelGrid; basement?: Rect };
 }
 
-const KINDS: readonly TileKind[] = ['solid', 'platform', 'ladder'];
+const KINDS: readonly TileKind[] = ['solid', 'platform', 'ladder', 'slope_up', 'slope_down'];
 // Tiled stores flip flags in the top 3 bits of a tile id.
 const GID_MASK = 0x1fffffff;
 
