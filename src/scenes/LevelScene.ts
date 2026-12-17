@@ -1097,18 +1097,20 @@ export class LevelScene extends Phaser.Scene {
   update(_time: number, deltaMs: number): void {
     const k = this.keys;
     const J = Phaser.Input.Keyboard.JustDown;
+    // JustDown is true only for the first call after a press, so read Esc once and pass the value around.
+    const esc = J(k.esc);
     if (this.mode === 'naming') {
       // the name window reads the keyboard itself; nothing else acts meanwhile
     } else if (this.mode === 'reading') {
-      if (J(k.esc) || J(k.e)) this.closeNote();
+      if (esc || J(k.e)) this.closeNote();
     } else if (this.mode === 'inventory') {
       this.inventory?.handleKeys({
         left: J(k.left) || J(k.a), right: J(k.right) || J(k.d), up: J(k.up) || J(k.w), down: J(k.down) || J(k.s),
-        act: J(k.space) || J(k.enter), takeAll: J(k.e), close: J(k.esc) || J(k.tab) || J(k.i),
+        act: J(k.space) || J(k.enter), takeAll: J(k.e), close: esc || J(k.tab) || J(k.i),
       });
-    } else if (J(k.esc) && this.mode === 'searching') {
+    } else if (esc && this.mode === 'searching') {
       this.cancelSearch();
-    } else if (J(k.esc)) {
+    } else if (esc) {
       this.saver.save();
       this.scene.start('Title');
       return;
