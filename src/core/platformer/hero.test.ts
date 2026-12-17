@@ -244,16 +244,13 @@ describe('Start level from Tiled: the house', () => {
     expect(house.grid.kindAt(leftWall, Math.floor(y / T))).toBe('solid');
   });
 
-  it('has room to crawl under the bed in the kids\' room, and not to stand', () => {
+  it('has a low bed in the kids\' room: she stands right by the drawing under it', () => {
+    // The bed was a solid block as tall as her (you crawled under it); it is drawn knee-high now, without collision.
     const drawing = level.objects.find((o) => o.props.note === 'drawing')!;
     const hero = new Hero(heroParams, drawing);
-    hero.crouching = true;
-    hero.y = drawing.y - heroParams.crouchHeight;
-    expect(hero.canStand(house.grid)).toBe(false);
-    run(hero, house.grid, 4, { down: true, right: true });
+    expect(hero.canStand(house.grid)).toBe(true);
+    run(hero, house.grid, 1, { right: true });
     expect(hero.centerX).toBeGreaterThan(drawing.x + 3 * T);
-    run(hero, house.grid, 0.2);
-    expect(hero.crouching).toBe(false);
   });
 
   it('has the front door on the ground floor, free inside and outside', () => {

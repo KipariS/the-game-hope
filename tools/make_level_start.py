@@ -93,8 +93,7 @@ for px_ in (HX + 10, HX + 17):                          # partitions with doorwa
     fill(I, px_, px_, 11, 12, '#')
     fill(I, px_, px_, 17, 18, '#')
 fill(I, LADDER, LADDER, 16, 21, 'H')                    # ladder up through the upper floor
-# kids' room: a low bed against the wall, you can crawl under it (one tile gap)
-fill(I, HX + 1, HX + 3, 14, 14, 'f')
+# kids' room: a low bed against the wall (no collision; the drawing under it is looked at, not crawled to)
 # kitchen: a shelf above the counter, the cupboard top
 fill(I, HX + 19, HX + 20, 18, 18, '-')
 
@@ -109,8 +108,9 @@ fill(I, HATCH, HATCH, GROUND_TOP, BASEMENT_FLOOR - 1, 'H')       # the hatch: th
 fill(I, HX + 20, HX + 23, 25, 25, '-')                          # shelf with jars in the cellar
 
 fill(back, HX, HX2, ROOF + 1, GROUND_TOP - 1, 'b')
-for (x0, x1, y0, y1) in ((HX + 4, HX + 6, 12, 13), (HX + 21, HX + 23, 12, 13),   # kids' room, bedroom
-                         (HX + 5, HX + 7, 18, 19), (HX + 21, HX + 23, 18, 19)):  # living room, kitchen
+# windows: sill one tile above the floor (at Нора's hip), two tiles of glass
+for (x0, x1, y0, y1) in ((HX + 4, HX + 6, 13, 14), (HX + 21, HX + 23, 13, 14),   # kids' room, bedroom
+                         (HX + 5, HX + 7, 19, 20), (HX + 21, HX + 23, 19, 20)):  # living room, kitchen
     fill(back, x0, x1, y0, y1, '.')
 # roof: decoration only (no collision), the painter draws a gable over these cells
 fill(back, HX - 1, HX2 + 1, ROOF - 4, ROOF - 1, 'R')

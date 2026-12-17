@@ -539,9 +539,6 @@ def in_peel(x, y):
 
 for y in range(HH):
     for x in range(HW):
-        if x < 22 or x >= HW - 22:                   # brick corners (quoins)
-            fp[x, y] = bricks_at(x, y)
-            continue
         if in_peel(x, y):
             fp[x, y] = bricks_at(x, y)
             continue
@@ -554,18 +551,41 @@ for y in range(HH):
         fp[x, y] = c
 # the plaster edge around each patch: a lit lip on top/left, a shadow on bottom/right
 for y in range(1, HH - 1):
-    for x in range(23, HW - 23):
+    for x in range(1, HW - 1):
         if fp[x, y] in (PL, PL_S, PL_H):
             if in_peel(x + 1, y) or in_peel(x, y + 1):
                 fp[x, y] = PL_H
             elif in_peel(x - 1, y) or in_peel(x, y - 1):
                 fp[x, y] = PL_D
-# corner quoins: a lit edge on the left corner, a shaded one on the right
+# corners: the plaster wraps round to the edge, with pale stone quoins set into it (Ваня: no brick columns
+# down the sides). Blocks alternate long and short, each with a lit top/left lip and a shaded bottom/right.
+STONE, STONE_H, STONE_S, STONE_D = hexc('#d8c6a6'), hexc('#ece0c6'), hexc('#b7a283'), hexc('#8f7a62')
+for side in (0, 1):
+    for i, qy in enumerate(range(EAVE[1], HH - 24, 17)):
+        qw = 17 if i % 2 == 0 else 10
+        x0_ = 1 if side == 0 else HW - 1 - qw
+        x1_ = x0_ + qw
+        y1_ = min(qy + 15, HH - 25)
+        for y in range(qy, y1_):
+            for x in range(x0_, x1_):
+                c = STONE
+                if y == qy or (x == x0_ and side == 0):
+                    c = STONE_H
+                elif y == y1_ - 1 or (x == x1_ - 1 and side == 1) or x == x1_ - 1:
+                    c = STONE_S
+                if ((x * 7349 + y * 1931) % 23) == 0:
+                    c = STONE_S                              # pores in the stone
+                fp[x, y] = c
+        for x in range(x0_, x1_ + 1):                        # the shadow under each block on the plaster
+            if 0 <= x < HW and y1_ < HH and fp[x, y1_] in (PL, PL_S, PL_H):
+                fp[x, y1_] = PL_D
+        for y in range(qy, y1_):                             # and beside it, away from the corner
+            xs_ = x1_ if side == 0 else x0_ - 1
+            if fp[xs_, y] in (PL, PL_S, PL_H):
+                fp[xs_, y] = PL_D if side == 0 else PL_S
 for y in range(HH):
     fput(0, y, OUT); fput(HW - 1, y, OUT)
-    fput(21, y, MOR); fput(HW - 22, y, shade(MOR, .8))
-    if y % 8 != 7:
-        fput(1, y, BR_H)
+    fput(1, y, PL_H) if fp[1, y] in (PL, PL_S) else None
 
 # hairline cracks: random walks, darker line with a light lip under it
 cr = random.Random(9)
@@ -766,10 +786,10 @@ def facade_window(x0, y0, x1, y1, curtain_cols=None, boards=False, broken=None, 
             fput(k + (k % 3) - 1, y1 + 14 - h, hexc('#62673a'))
 
 
-facade_window(118, up + 50, 206, up + 140, curtain_cols=('#8ea8c8', '#7088a8'))                         # kids' room: blue curtains
-facade_window(624, up + 50, 712, up + 140, curtain_cols=('#c0a0b8', '#a08098'), broken=(696, up + 66))  # parents' bedroom
-facade_window(128, f2 + 56, 216, f2 + 136, boards=True, broken=(150, f2 + 110))                       # living room, boarded up
-facade_window(634, f2 + 56, 722, f2 + 136, tape=True, askew=7, box=True)                               # kitchen
+facade_window(118, up + 48, 206, up + 130, curtain_cols=('#8ea8c8', '#7088a8'))                         # kids' room: blue curtains
+facade_window(624, up + 48, 712, up + 130, curtain_cols=('#c0a0b8', '#a08098'), broken=(696, up + 64))  # parents' bedroom
+facade_window(128, f2 + 70, 216, f2 + 146, boards=True, broken=(150, f2 + 120))                       # living room, boarded up
+facade_window(634, f2 + 70, 722, f2 + 146, tape=True, askew=7, box=True)                               # kitchen
 
 # ---- front door: a recessed panelled door with a fanlight, a little canopy, steps and a lamp
 dx0, dx1 = DOOR_X - 24, DOOR_X + 24
@@ -1081,7 +1101,33 @@ ld.arc((30, -4, 36, 4), 180, 360, fill=C('metal_s'), width=2)
 
 out_dir = ROOT / f'src/assets/levels/{LEVEL}'
 # laid out in world units, saved at 2 px per unit with half-pixel detail (hd2x.py)
-save_hd(inner, out_dir / 'interior.png', pits=False)
+# the rooms: painted natively at 2× by interior2x.py (the 1× `inner` above is kept only as a reference layout)
+from interior2x import paint as paint_rooms  # noqa: E402
+from palette import PAL  # noqa: E402
+house_rooms = {n: r for n, r in rooms.items() if r[1] < HH}
+win_boxes = []
+for name, (x0, y0, w, h) in house_rooms.items():
+    xs = [x for x in range(x0, x0 + w) if any(is_window(x, y) for y in range(y0, y0 + h))]
+    if xs:
+        ys = [y for y in range(y0, y0 + h) if is_window(xs[0], y)]
+        win_boxes.append((xs[0], ys[0], xs[-1], ys[-1]))
+house_ladders = [(tx * T - HX, ty0 * T - HY, ty1 * T - HY) for tx, ty0, ty1 in ladders((HY // T, (HY + HH) // T))]
+kit_shelf = [(tx, ty) for ty in range(HY // T, (HY + HH) // T) for tx in range(HX // T, (HX + HW) // T) if inside_at(tx, ty) == 'plank']
+partitions = []
+for px_col in sorted({r[0] + r[2] for r in house_rooms.values()}):
+    if px_col >= HW - T:
+        continue
+    for name in ('kids', 'living'):
+        ry, rh = house_rooms[name][1], house_rooms[name][3]
+        top = next(ty * T - HY for ty in range((HY + ry) // T, (HY + ry + rh) // T) if inside_at((px_col + HX) // T, ty) is None)
+        partitions.append((px_col, top, ry + rh))
+interior_img = paint_rooms(dict(
+    w=HW, h=HH, T=T, rooms=house_rooms, is_window=is_window, windows=win_boxes, ladders=house_ladders,
+    door_x=DOOR_X, inspect={**inspect, 'drawing': next(((o['x'] - HX, o['y'] - HY) for o in objects if o.get('note') == 'drawing' or o['name'] == 'drawing'), (46, 192))},
+    shelf=(min(c[0] for c in kit_shelf) * T - HX, (max(c[0] for c in kit_shelf) + 1) * T - HX, kit_shelf[0][1] * T - HY) if kit_shelf else None,
+    partitions=partitions, roles=PAL))
+interior_img.save(out_dir / 'interior@2x.png')
+(out_dir / 'interior.png').unlink(missing_ok=True)
 save_hd(fac, out_dir / 'facade.png')
 save_hd(lid, out_dir / 'hatch.png')
 if basement_png:
