@@ -56,12 +56,14 @@ level = json.loads((ROOT / f'src/assets/levels/{LEVEL}.json').read_text())
 T = level['tilewidth']
 GW, GH = level['width'], level['height']
 W, H = GW * T, GH * T
-mat_by_gid = {}
+mat_by_gid, kind_by_gid = {}, {}
 for ts in level['tilesets']:
     for tile in ts.get('tiles', []):
         for p in tile.get('properties', []):
             if p['name'] == 'material':
                 mat_by_gid[ts['firstgid'] + tile['id']] = p['value']
+            if p['name'] == 'kind':
+                kind_by_gid[ts['firstgid'] + tile['id']] = p['value']
 
 
 def grid_of(name):
@@ -70,6 +72,10 @@ def grid_of(name):
 
 
 WORLD, BACK = grid_of('world'), grid_of('background')
+_world_layer = next(lyr for lyr in level['layers'] if lyr['name'] == 'world')
+# slope tiles (`slope_up` /, `slope_down` \): earth whose top is a 45° ramp
+SLOPE = {(x, y): kind_by_gid.get(_world_layer['data'][y * GW + x] & 0x1FFFFFFF) for y in range(GH) for x in range(GW)
+         if kind_by_gid.get(_world_layer['data'][y * GW + x] & 0x1FFFFFFF, '').startswith('slope')}
 # A house: inside its rectangle the `interior` layer replaces `world`, and that is what we paint here
 # (the cutaway you see inside). The facade on top and the rooms' decor come from tools/art/bake_house.py.
 HOUSE = next((o for o in next(lyr for lyr in level['layers'] if lyr['name'] == 'objects')['objects']
@@ -244,6 +250,10 @@ def surface_at(x):
     tx = x // T
     ty = next((r for r in range(GH) if WORLD[r][tx] == 'earth'), GH)
     top = ty * T
+    slope = SLOPE.get((tx, ty))
+    if slope:
+        lx = x - tx * T
+        return top + (T - lx if slope == 'slope_up' else lx) + int((sn1(x) - .5) * 2)
     # round off the corner where a higher column meets a lower neighbour
     for side in (-1, 1):
         nx = (tx + side)

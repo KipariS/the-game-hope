@@ -313,3 +313,96 @@ describe('Start level: the pipe, the key and the basement', () => {
     expect(stove.y).toBeGreaterThan(fireplace.y);
   });
 });
+
+// Ground with ups and downs: a slope up (/) onto a 1-tile mound, a 1-tile step, a 2-tile ledge, a slope down (\).
+const hills = LevelGrid.fromAscii([
+  '....................', // 0
+  '....................', // 1
+  '....................', // 2
+  '....................', // 3
+  '.............###....', // 4  ledge 2 tiles above the step (cols 13-15)
+  '.............###....', // 5
+  '..........######....', // 6  step 1 tile above the mound (cols 10-15)
+  '......../#########\\.', // 7  mound: slope up at col 8, slope down at col 18
+  '####################', // 8  ground
+], T);
+
+describe('Slopes, steps and ledges', () => {
+  it('walks up a slope without jumping and keeps the feet on it', () => {
+    const hero = new Hero(heroParams, { x: 3 * T, y: 8 * T });
+    run(hero, hills, 0.2);
+    const events: string[] = [];
+    let maxGap = 0;
+    for (let i = 0; i < 90; i++) {
+      events.push(...hero.step({ ...NONE, right: true }, hills, DT));
+      const s = Math.floor(hero.centerX / T) === 8 ? hills.slopeSurface(8, 7, hero.centerX) : undefined;
+      if (s !== undefined) maxGap = Math.max(maxGap, Math.abs(hero.bottom - s));
+    }
+    expect(events).not.toContain('jump');
+    // at the top her toes reach the mound a little before her centre does: a small step up, smoothed on screen
+    expect(maxGap).toBeLessThan(12);
+    expect(hero.bottom).toBeLessThanOrEqual(7 * T);
+  });
+
+  it('steps up one tile by walking, but stops at a two-tile ledge', () => {
+    const hero = new Hero(heroParams, { x: 9 * T + 16, y: 7 * T });
+    run(hero, hills, 0.2);
+    const events = run(hero, hills, 2, { right: true });
+    expect(events).toContain('step');
+    expect(hero.bottom).toBe(6 * T);           // on the step
+    expect(hero.x + heroParams.width).toBe(13 * T); // stopped at the ledge
+    expect(hero.state).not.toBe('mantle');
+  });
+
+  it('pulls up onto a ledge with Up at the wall', () => {
+    const hero = new Hero(heroParams, { x: 12 * T + 10, y: 6 * T });
+    run(hero, hills, 0.2);
+    run(hero, hills, 0.5, { right: true });
+    const events = run(hero, hills, 0.05, { right: true, up: true });
+    expect(events).toContain('mantle');
+    expect(events).not.toContain('jump');
+    expect(hero.state).toBe('mantle');
+    run(hero, hills, heroParams.mantleTime + 0.1);
+    expect(hero.onGround).toBe(true);
+    expect(hero.bottom).toBe(4 * T);
+    expect(hero.x).toBeGreaterThanOrEqual(13 * T);
+  });
+
+  it('grabs a ledge edge in a jump when holding towards it', () => {
+    const hero = new Hero(heroParams, { x: 12 * T + 10, y: 6 * T });
+    run(hero, hills, 0.2);
+    run(hero, hills, 0.3, { right: true });
+    const events = run(hero, hills, 0.1, { right: true, jump: true });
+    expect(events).toContain('mantle');
+    run(hero, hills, heroParams.mantleTime + 0.1);
+    expect(hero.bottom).toBe(4 * T);
+  });
+
+  it('walks down a slope on the other side without hopping', () => {
+    const hero = new Hero(heroParams, { x: 16 * T + 16, y: 7 * T });
+    run(hero, hills, 0.2);
+    let airborne = 0;
+    for (let i = 0; i < 30; i++) {
+      hero.step({ ...NONE, right: true }, hills, DT);
+      if (!hero.onGround) airborne++;
+    }
+    expect(airborne).toBe(0);
+    expect(hero.bottom).toBe(8 * T);
+  });
+
+  it('does not pull up under a low ceiling', () => {
+    const cave = LevelGrid.fromAscii([
+      '..........',
+      '##########', // 1 ceiling
+      '..........', // 2
+      '......####', // 3 ledge, but only 1 tile under the ceiling
+      '......####',
+      '##########', // 5 ground
+    ], T);
+    const hero = new Hero(heroParams, { x: 5 * T, y: 5 * T });
+    run(hero, cave, 0.2);
+    run(hero, cave, 0.4, { right: true });
+    const events = run(hero, cave, 0.3, { right: true, up: true });
+    expect(events).not.toContain('mantle');
+  });
+});

@@ -30,6 +30,8 @@ TILES = [
     ('solid', 'pipe', (120, 120, 110), 'p'),       # 10 old concrete pipe lying in the street (its top wall)
     ('platform', 'prop', (120, 160, 200), 'P'),    # 11 roof of a car / bus stop: one-way, painted by bake_road.py
     ('solid', 'prop', (90, 120, 170), 'X'),        # 12 solid prop (the hospital fence), painted by bake_road.py
+    ('slope_up', 'earth', (150, 100, 60), '/'),     # 13 earth slope rising to the right (needs ground under it)
+    ('slope_down', 'earth', (150, 100, 60), '\\'),  # 14 earth slope falling to the right
 ]
 CHAR = {t[3]: i for i, t in enumerate(TILES)}
 
@@ -72,6 +74,10 @@ for x0, x1, s in ((6, 13, 20), (14, 16, 21), (22, 29, 21), (32, 34, 23), (35, 36
         surface[x] = s
 for x, s in surface.items():
     fill(world, x, x, s, H - 1, 'g')
+# Gentle banks: a 45° slope where the ground goes up or down by one tile. One-tile steps elsewhere are
+# taken by just walking; the two-tile bank at column 6 is climbed by pulling up (Up at the wall).
+for x, kind in ((17, '\\'), (21, '/'), (121, '/'), (137, '\\')):
+    world[surface[x] - 1][x] = kind
 
 # ---- the house ----
 fill(world, HX, HX2, GROUND_TOP, GROUND_TOP, '=')       # ground floor slab: the street walks over it too

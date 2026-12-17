@@ -179,6 +179,8 @@ export class LevelScene extends Phaser.Scene {
   private view!: PixelView;
   /** Dynamic light: dimmer inside the house, warm around a burning hearth. */
   private lighting!: SceneLighting;
+  /** How far (px) the drawn heroine still trails below her feet after stepping up a ledge; eases to 0. */
+  private stepLift = 0;
 
   constructor() {
     super('Level');
@@ -1103,7 +1105,10 @@ export class LevelScene extends Phaser.Scene {
     // the dogs live in the street: their own collisions, never the inside of the house
     const target = { centerX: 0, bottom: 0, height: 0, hidden: this.inside || this.mode === 'down' || this.mode === 'asleep' || this.mode === 'waking' };
     while (this.acc >= STEP) {
+      const before = this.hero.bottom;
       for (const ev of this.hero.step(input, grid, STEP)) {
+        // a step up is instant in the rules; on screen her body follows over a few frames
+        if (ev === 'step') this.stepLift += before - this.hero.bottom;
         if (ev === 'fell-out') {
           services.analytics.track('hero_fell_out', { level: 'start' });
           this.setInside(false, true);
@@ -1116,6 +1121,8 @@ export class LevelScene extends Phaser.Scene {
       this.acc -= STEP;
     }
     const dt = deltaMs / 1000;
+    this.stepLift *= Math.exp(-dt * 22);
+    if (Math.abs(this.stepLift) < 0.5) this.stepLift = 0;
     this.hurtTime = Math.max(0, this.hurtTime - dt);
     this.health.update(dt);
     this.dogs.forEach((d, i) => {
@@ -1174,7 +1181,7 @@ export class LevelScene extends Phaser.Scene {
 
   private syncSprite(): void {
     const hero = this.hero;
-    this.sprite.setPosition(Math.round(hero.centerX + HEROINE.bodyOffsetX * hero.facing), Math.round(hero.bottom));
+    this.sprite.setPosition(Math.round(hero.centerX + HEROINE.bodyOffsetX * hero.facing), Math.round(hero.bottom + this.stepLift));
     this.sprite.setFlipX(hero.facing < 0);
     if (this.mode === 'asleep' || this.mode === 'waking') return; // a story animation is playing
     // kneeling while she goes through a crate
@@ -1205,12 +1212,18 @@ export class LevelScene extends Phaser.Scene {
     // Shows the grid in force now (street or house); press G again after going through the door to refresh.
     const grid = this.activeGrid;
     const g = (this.gridOverlay = this.add.graphics().setDepth(8));
-    const colors = { solid: 0x62978a, platform: 0xf6c66b, ladder: 0xffe2a0, empty: 0 } as const;
+    const colors = { solid: 0x62978a, platform: 0xf6c66b, ladder: 0xffe2a0, slope_up: 0xd0603e, slope_down: 0xd0603e, empty: 0 } as const;
     const ts = grid.tileSize;
     for (let y = 0; y < grid.height; y++)
       for (let x = 0; x < grid.width; x++) {
         const kind = grid.kindAt(x, y);
         if (kind === 'empty') continue;
+        if (kind === 'slope_up' || kind === 'slope_down') {
+          const [x0, x1, y0, y1] = [x * ts, (x + 1) * ts, y * ts, (y + 1) * ts];
+          const tip = kind === 'slope_up' ? x1 : x0;
+          g.fillStyle(colors[kind], 0.35).fillTriangle(x0, y1, x1, y1, tip, y0);
+          continue;
+        }
         g.fillStyle(colors[kind], 0.3).fillRect(x * ts, y * ts, ts, ts);
         g.lineStyle(1, colors[kind], 0.8).strokeRect(x * ts + 0.5, y * ts + 0.5, ts - 1, ts - 1);
       }

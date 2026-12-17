@@ -27,7 +27,7 @@
    "imageheight": 128,
    "tilewidth": 32,
    "tileheight": 32,
-   "tilecount": 13,
+   "tilecount": 15,
    "columns": 4,
    "margin": 0,
    "spacing": 0,
@@ -214,6 +214,36 @@
        "name": "material",
        "type": "string",
        "value": "prop"
+      }
+     ]
+    },
+    {
+     "id": 13,
+     "properties": [
+      {
+       "name": "kind",
+       "type": "string",
+       "value": "slope_up"
+      },
+      {
+       "name": "material",
+       "type": "string",
+       "value": "earth"
+      }
+     ]
+    },
+    {
+     "id": 14,
+     "properties": [
+      {
+       "name": "kind",
+       "type": "string",
+       "value": "slope_down"
+      },
+      {
+       "name": "material",
+       "type": "string",
+       "value": "earth"
       }
      ]
     }
@@ -12298,11 +12328,11 @@
     3,
     3,
     3,
+    15,
     0,
     0,
     0,
-    0,
-    0,
+    14,
     3,
     3,
     3,
@@ -12402,7 +12432,7 @@
     8,
     8,
     0,
-    0,
+    14,
     3,
     3,
     3,
@@ -12418,7 +12448,7 @@
     3,
     3,
     3,
-    0,
+    15,
     0,
     0,
     0,
