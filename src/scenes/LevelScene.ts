@@ -17,11 +17,11 @@ import worldUrl from '../assets/levels/start/world.png';
 import skyUrl from '../assets/levels/start/sky@2x.png';
 import cityFarUrl from '../assets/levels/start/city_far@2x.png';
 import cityNearUrl from '../assets/levels/start/city_near@2x.png';
-import interiorUrl from '../assets/levels/start/interior.png';
-import facadeUrl from '../assets/levels/start/facade.png';
-import basementUrl from '../assets/levels/start/basement.png';
-import hatchUrl from '../assets/levels/start/hatch.png';
-import yardUrl from '../assets/levels/start/yard.png';
+import interiorUrl from '../assets/levels/start/interior@2x.png';
+import facadeUrl from '../assets/levels/start/facade@2x.png';
+import basementUrl from '../assets/levels/start/basement@2x.png';
+import hatchUrl from '../assets/levels/start/hatch@2x.png';
+import yardUrl from '../assets/levels/start/yard@2x.png';
 import roadUrl from '../assets/levels/start/road.png';
 import shovelUrl from '../assets/sprites/props/shovel_stuck.png';
 import ashUrl from '../assets/sprites/props/ash_heap.png';
@@ -192,11 +192,11 @@ export class LevelScene extends Phaser.Scene {
     this.load.image('level-world', worldUrl);
     loadArt(this, 'level-sky', skyUrl);
     for (const l of PARALLAX) loadArt(this, l.key, l.url);
-    this.load.image('level-interior', interiorUrl);
-    this.load.image('level-facade', facadeUrl);
-    this.load.image('level-basement', basementUrl);
-    this.load.image('hatch-lid', hatchUrl);
-    this.load.image('level-yard', yardUrl);
+    loadArt(this, 'level-interior', interiorUrl);
+    loadArt(this, 'level-facade', facadeUrl);
+    loadArt(this, 'level-basement', basementUrl);
+    loadArt(this, 'hatch-lid', hatchUrl);
+    loadArt(this, 'level-yard', yardUrl);
     this.load.image('level-road', roadUrl);
     this.load.image('prop-shovel', shovelUrl);
     this.load.image('prop-ash', ashUrl);
@@ -247,7 +247,7 @@ export class LevelScene extends Phaser.Scene {
     this.add.image(0, 0, 'level-world').setOrigin(0);
     // the yard by the house (fence, tree, doghouse...), painted by tools/art/bake_yard.py over the `yard` rectangle
     const yard = level.objects.find((o) => o.type === 'yard');
-    if (yard) this.add.image(yard.x, yard.y, 'level-yard').setOrigin(0).setDepth(DEPTH.yard);
+    if (yard) addArt(this, yard.x, yard.y, 'level-yard').setOrigin(0).setDepth(DEPTH.yard);
     // the road to the hospital right of the house (car, bus stop, ambulance, the gate), tools/art/bake_road.py
     const road = level.objects.find((o) => o.type === 'road');
     if (road) this.add.image(road.x, road.y, 'level-road').setOrigin(0).setDepth(DEPTH.yard);
@@ -341,25 +341,25 @@ export class LevelScene extends Phaser.Scene {
     this.house = undefined;
     if (!level.house) return;
     const { area, grid } = level.house;
-    this.lighting.lit(this.add.image(area.x, area.y, 'level-interior').setOrigin(0).setDepth(DEPTH.interior));
+    this.lighting.lit(addArt(this, area.x, area.y, 'level-interior').setOrigin(0).setDepth(DEPTH.interior));
     const list = level.objects
       .filter((o) => o.type === 'room')
       .map((o) => ({ id: o.name, label: o.props.label ?? o.name, x: o.x, y: o.y, width: o.width, height: o.height }));
     const covers = new Map(
       list.map((r) => [r.id, this.add.rectangle(r.x, r.y, r.width, r.height, COVER_COLOR).setOrigin(0).setDepth(DEPTH.covers)]),
     );
-    const facade = this.add.image(area.x, area.y, 'level-facade').setOrigin(0).setDepth(DEPTH.facade);
+    const facade = addArt(this, area.x, area.y, 'level-facade').setOrigin(0).setDepth(DEPTH.facade);
     // The hatch: shut, its floor tile is solid; open, the ladder under it leads down to the basement.
     const hatch = level.objects.find((o) => o.type === 'hatch');
     const ts = grid.tileSize;
     const lockedGrid = hatch ? grid.withTiles([{ tx: Math.floor(hatch.x / ts), ty: Math.floor(hatch.y / ts), kind: 'solid' }]) : grid;
     this.hatchLid = hatch
-      ? this.add.image(Math.round(hatch.x), Math.round(hatch.y) + 5, 'hatch-lid').setOrigin(0.5, 1).setDepth(DEPTH.insideThings).setVisible(false)
+      ? addArt(this, Math.round(hatch.x), Math.round(hatch.y) + 5, 'hatch-lid').setOrigin(0.5, 1).setDepth(DEPTH.insideThings).setVisible(false)
       : undefined;
     let basement: NonNullable<LevelScene['house']>['basement'];
     if (level.house.basement) {
       const b = level.house.basement;
-      const image = this.add.image(b.x, b.y, 'level-basement').setOrigin(0).setDepth(DEPTH.interior).setVisible(false);
+      const image = addArt(this, b.x, b.y, 'level-basement').setOrigin(0).setDepth(DEPTH.interior).setVisible(false);
       this.lighting.lit(image);
       const below = list.filter((r) => rectContains(b, r.x + 1, r.y + 1)).map((r) => covers.get(r.id)!.setVisible(false));
       basement = { area: b, image, covers: below };

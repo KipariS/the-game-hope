@@ -4,6 +4,7 @@ Run:  python3 tools/art/bake_house.py [level-name]      (default: start; run aft
 Reads: src/assets/levels/<level>.json: the `house` rectangle, `room` rectangles, `door`, `inspect`
        points, the `background` layer (empty cells = windows) and the `interior` layer (ladders, furniture).
 Writes src/assets/levels/<level>/ (reads world.png from bake_level.py for the basement):
+  (each saved as name@2x.png: 2 px per world unit, see hd2x.py)
   facade.png    the front of the house, the size of the `house` rectangle (covers the cutaway outside)
   interior.png  wallpaper, wooden floors and furniture of each room, same size; windows stay transparent
   basement.png  the `basement` rectangle: ground floor slab with the open hatch, boiler room and cellar
@@ -23,6 +24,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from palette import rgba  # noqa: E402
+from hd2x import save_hd  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 LEVEL = sys.argv[1] if len(sys.argv) > 1 else 'start'
@@ -1078,9 +1080,10 @@ ld.rectangle((30, 1, 36, 8), fill=C('metal'), outline=OUT)
 ld.arc((30, -4, 36, 4), 180, 360, fill=C('metal_s'), width=2)
 
 out_dir = ROOT / f'src/assets/levels/{LEVEL}'
-inner.save(out_dir / 'interior.png', optimize=True)
-fac.save(out_dir / 'facade.png', optimize=True)
-lid.save(out_dir / 'hatch.png', optimize=True)
+# laid out in world units, saved at 2 px per unit with half-pixel detail (hd2x.py)
+save_hd(inner, out_dir / 'interior.png', pits=False)
+save_hd(fac, out_dir / 'facade.png')
+save_hd(lid, out_dir / 'hatch.png')
 if basement_png:
-    basement_png.save(out_dir / 'basement.png', optimize=True)
+    save_hd(basement_png, out_dir / 'basement.png')
 print(f'baked {LEVEL} house: {HW}x{HH} at ({HX}, {HY}), {len(rooms)} rooms')
