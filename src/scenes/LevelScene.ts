@@ -35,7 +35,7 @@ import { DogActor, preloadDog } from './DogActor';
 import { ChimneySmoke, Fire, preloadFire } from './art/fire';
 import { HealthHud, HEARTS_TEXTURE } from './ui/HealthHud';
 import { createSparkleTextures, parseGlint, Sparkle } from './art/sparkle';
-import { createHeroineAnims, HEROINE, playHeroine, playHeroineScene, preloadHeroine } from './art/heroineSprites';
+import { createHeroineAnims, HEROINE, playHeroine, playHeroineScene, preloadHeroine, showMantle } from './art/heroineSprites';
 import { TouchControls } from './ui/TouchControls';
 import { InventoryPanel, preloadItemIcons } from './ui/InventoryPanel';
 import { BackpackHud } from './ui/BackpackHud';
@@ -255,7 +255,7 @@ export class LevelScene extends Phaser.Scene {
 
     this.addUsables(level.objects);
     createHeroineAnims(this);
-    this.sprite = this.add.sprite(0, 0, HEROINE.texture, 0).setOrigin(0.5, 1).setDepth(DEPTH.hero);
+    this.sprite = this.add.sprite(0, 0, HEROINE.texture, 0).setOrigin(0.5, 1).setDepth(DEPTH.hero).setScale(HEROINE.scale);
     this.lighting.lit(this.sprite);
     this.syncSprite();
     this.addAsh();
@@ -1181,16 +1181,26 @@ export class LevelScene extends Phaser.Scene {
 
   private syncSprite(): void {
     const hero = this.hero;
-    this.sprite.setPosition(Math.round(hero.centerX + HEROINE.bodyOffsetX * hero.facing), Math.round(hero.bottom + this.stepLift));
-    this.sprite.setFlipX(hero.facing < 0);
+    // on a ladder she is seen from behind, right in the middle of it
+    const onLadder = hero.state === 'climb';
+    const offset = onLadder ? 0 : HEROINE.bodyOffsetX * hero.facing;
+    this.sprite.setPosition(Math.round(hero.centerX + offset), Math.round(hero.bottom + this.stepLift));
+    this.sprite.setFlipX(!onLadder && hero.facing < 0);
     if (this.mode === 'asleep' || this.mode === 'waking') return; // a story animation is playing
+    if (hero.mantle) {
+      showMantle(this.sprite, hero.mantle.t);
+      return;
+    }
     // kneeling while she goes through a crate
     const state: HeroState = this.mode === 'searching' ? 'crouch' : hero.state;
-    playHeroine(this.sprite, state, Math.abs(hero.vx));
-    // On a ladder the animation only moves while the hero moves.
+    playHeroine(this.sprite, state, Math.abs(state === 'climb' ? hero.vy : hero.vx));
+    // On a ladder the hands and feet move only while she moves: forwards going up, backwards going down.
     if (state === 'climb') {
       if (hero.vy === 0) this.sprite.anims.pause();
-      else this.sprite.anims.resume();
+      else {
+        this.sprite.anims.resume();
+        if (this.sprite.anims.inReverse !== hero.vy > 0) this.sprite.anims.reverse();
+      }
     }
   }
 

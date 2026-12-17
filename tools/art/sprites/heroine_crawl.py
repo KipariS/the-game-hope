@@ -9,7 +9,7 @@ The whole figure fits under 32 px (one tile) so it can pass a gap one tile high.
 import math, os, sys
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rig import Rig, ik, strip, gif, PAL, hx
+from rig import Rig, ik, strip, gif, PAL, hx, hd_name, HD
 
 PAL['scarf'], PAL['scarf_s'], PAL['scarf_h'] = '#5b6f8c', '#3e4c66', '#7f8ea3'   # slate, chosen by Ваня
 SKIN = ('skin', 'skin_s', 'skin_h'); HAIR = ('hair', 'hair_s', 'brick_h'); JACK = ('jacket', 'jacket_s', 'jacket_h')
@@ -43,8 +43,9 @@ def frame(phase):
 
     def moved(m, extra=None):
         if extra:
-            m = m.rotate(extra[0], resample=Image.NEAREST, center=extra[1])
-        return m.rotate(-lean, resample=Image.NEAREST, center=PIVOT, translate=(hip[0] - PIVOT[0], hip[1] - PIVOT[1]))
+            m = m.rotate(extra[0], resample=Image.NEAREST, center=(extra[1][0] * HD, extra[1][1] * HD))
+        return m.rotate(-lean, resample=Image.NEAREST, center=(PIVOT[0] * HD, PIVOT[1] * HD),
+                        translate=((hip[0] - PIVOT[0]) * HD, (hip[1] - PIVOT[1]) * HD))
 
     def upper(name, roles, fn, rim=True, extra=None):
         r.part(name, roles, fn, rim)
@@ -105,8 +106,8 @@ def frame(phase):
 frames = [frame(i / N) for i in range(N)]
 still = frame(None)
 os.makedirs(OUT, exist_ok=True)
-strip([still] + frames).save(os.path.join(OUT, 'heroine_crawl_48x64_9f.png'))
-top = min(y for f in [still] + frames for y in range(64) for x in range(48) if f.getpixel((x, y))[3])
+strip([still] + frames).save(os.path.join(OUT, hd_name('heroine_crawl_48x64_9f.png')))
+top = min(f.getbbox()[1] for f in [still] + frames) / HD
 print('ok, top row', top, 'height', 64 - top)
 if len(sys.argv) > 1:
     gif(frames, os.path.join(OUT, 'heroine_crawl_preview_x6.gif'), 6, hx(PAL['bg']) + (255,), 120)

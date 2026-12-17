@@ -1,16 +1,18 @@
 {
-  "_doc": "Heroine animations. Sheets are horizontal strips in src/assets/sprites/heroine/. To add frames from the artist: drop the PNG there and list it here; no code changes.",
+  "_doc": "Heroine animations. Sheets are horizontal strips in src/assets/sprites/heroine/. Sizes are in world units; a file named *@2x.png holds 2 pixels per unit (the game reads that from the name). To add frames from the artist: drop the PNG there and list it here; no code changes.",
   "frameWidth": 48,
   "frameHeight": 64,
   "bodyCenterX": 27,
   "_runFrom": "Horizontal speed (px/s) from which the run cycle replaces the walk cycle.",
   "runFrom": 140,
   "sheets": {
-    "idle": "heroine_idle_48x64.png",
-    "walk": "heroine_walk_48x64_12f.png",
-    "run": "heroine_run_48x64_12f.png",
-    "wake": "heroine_wake_48x64_7f.png",
-    "crawl": "heroine_crawl_48x64_9f.png"
+    "idle": "heroine_idle_48x64@2x.png",
+    "walk": "heroine_walk_48x64_12f@2x.png",
+    "run": "heroine_run_48x64_12f@2x.png",
+    "wake": "heroine_wake_48x64_7f@2x.png",
+    "crawl": "heroine_crawl_48x64_9f@2x.png",
+    "climb": "heroine_climb_48x64_8f@2x.png",
+    "mantle": "heroine_mantle_48x64_5f@2x.png"
   },
   "anims": {
     "idle": {
@@ -73,11 +75,19 @@
       "fps": 1
     },
     "climb": {
-      "sheet": "idle",
+      "sheet": "climb",
       "frames": [
-        0
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
       ],
-      "fps": 1
+      "fps": 8,
+      "pixelsPerCycle": 28
     },
     "crouch": {
       "sheet": "crawl",
@@ -102,9 +112,13 @@
       "pixelsPerCycle": 44
     },
     "mantle": {
-      "sheet": "run",
+      "sheet": "mantle",
       "frames": [
-        5
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "fps": 1
     }
@@ -138,5 +152,13 @@
       "repeat": 0
     }
   },
-  "_crawl": "Crouch = on all fours (fits a gap one tile high). Frame 0 of the crawl sheet is the still pose, 1-8 the slow crawl. Generator: tools/art/sprites/heroine_crawl.py."
+  "_crawl": "Crouch = on all fours (fits a gap one tile high). Frame 0 of the crawl sheet is the still pose, 1-8 the slow crawl. Generator: tools/art/sprites/heroine_crawl.py.",
+  "_climb": "On a ladder she is seen from behind, centred on the ladder (no flip). The cycle plays only while she moves, forwards going up and backwards going down; one cycle = two rungs (28 px). Generator: tools/art/sprites/heroine_climb.py.",
+  "_mantle": "Pulling up onto a ledge. The frame follows how far the pull-up has gone (see mantleFrames), not time.",
+  "mantleFrames": [
+    0.2,
+    0.42,
+    0.65,
+    0.85
+  ]
 }
