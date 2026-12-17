@@ -80,17 +80,17 @@ export class DogActor {
     s.setPosition(Math.round(d.centerX), Math.round(d.bottom));
     s.setFlipX(d.facing > 0);
     const moving = Math.abs(d.vx) > 5;
-    s.setScale((1) / D, (1) / D);
+    s.setScale(1 / D, 1 / D);
     s.angle = 0;
     if (d.state === 'windup') {
       // crouches, about to spring
       s.anims.stop();
       s.setTexture(IDLE);
-      s.setScale((1.06) / D, (0.9) / D);
+      s.setScale(1.06 / D, 0.9 / D);
     } else if (d.state === 'lunge') {
       s.anims.stop();
       s.setTexture(RUN, 2);
-      s.setScale((1.12) / D, (0.95) / D);
+      s.setScale(1.12 / D, 0.95 / D);
     } else if (d.state === 'stunned') {
       s.anims.stop();
       s.setTexture(IDLE);
@@ -102,7 +102,7 @@ export class DogActor {
       s.anims.stop();
       s.setTexture(IDLE);
       // breathing while it lies in wait
-      if (d.state === 'rest') s.setScale(1, 1 + 0.02 * Math.sin(this.scene.time.now / 400));
+      if (d.state === 'rest') s.setScale(1 / D, (1 + 0.02 * Math.sin(this.scene.time.now / 400)) / D);
     }
     this.mark?.setPosition(Math.round(d.centerX), Math.round(d.y - 14));
   }
