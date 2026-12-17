@@ -35,7 +35,7 @@ import { DogActor, preloadDog } from './DogActor';
 import { ChimneySmoke, Fire, preloadFire } from './art/fire';
 import { HealthHud, HEARTS_TEXTURE } from './ui/HealthHud';
 import { createSparkleTextures, parseGlint, Sparkle } from './art/sparkle';
-import { createHeroineAnims, HEROINE, playHeroine, playHeroineScene, preloadHeroine } from './art/heroineSprites';
+import { createHeroineAnims, HEROINE, playHeroine, playHeroineScene, preloadHeroine, showMantle } from './art/heroineSprites';
 import { TouchControls } from './ui/TouchControls';
 import { InventoryPanel, preloadItemIcons } from './ui/InventoryPanel';
 import { BackpackHud } from './ui/BackpackHud';
@@ -74,7 +74,7 @@ const DEPTH = { yard: 0.5, interior: 1, insideThings: 2, covers: 3, facade: 4, o
 /** Her blows: the pipe (if she carries one) hurts the dog; without it a kick only pushes it back. */
 const ATTACK = { pipe: { item: 'scrap_pipe', reach: 46, damage: 1 }, kick: { reach: 30, damage: 0 }, cooldown: 0.45, hitAt: 0.09 } as const;
 /** After a bite: she is thrown back and cannot steer for a moment. */
-const HURT = { knockX: 240, knockY: -300, stun: 0.3 } as const;
+const HURT = { knockX: 240, knockY: -300, stun: 0.3, fx: 0.45 } as const;
 /** A fireplace or stove: choked with ash (needs a tool), cold (ready to light) or burning. */
 type HearthState = 'dirty' | 'cold' | 'lit';
 /** Seconds of work to clean the stove out with the shovel. */
@@ -168,6 +168,8 @@ export class LevelScene extends Phaser.Scene {
   private healthHud!: HealthHud;
   /** Seconds left of being thrown back after a bite (no steering). */
   private hurtTime = 0;
+  /** Seconds left of the hit look: a warm red tint and a squash that ease out (the screen stays still). */
+  private hurtFx = 0;
   /** Her swing: time since it started (the blow lands at ATTACK.hitAt), and the pipe in her hand. */
   private attack?: { time: number; pipe?: Phaser.GameObjects.Image; landed: boolean };
   private attackCooldown = 0;
@@ -229,6 +231,7 @@ export class LevelScene extends Phaser.Scene {
     this.search = undefined;
     this.health = new Health(healthParams);
     this.hurtTime = 0;
+    this.hurtFx = 0;
     this.attack = undefined;
     this.attackCooldown = 0;
     this.dogs = [];
@@ -255,7 +258,7 @@ export class LevelScene extends Phaser.Scene {
 
     this.addUsables(level.objects);
     createHeroineAnims(this);
-    this.sprite = this.add.sprite(0, 0, HEROINE.texture, 0).setOrigin(0.5, 1).setDepth(DEPTH.hero);
+    this.sprite = this.add.sprite(0, 0, HEROINE.texture, 0).setOrigin(0.5, 1).setDepth(DEPTH.hero).setScale(HEROINE.scale);
     this.lighting.lit(this.sprite);
     this.syncSprite();
     this.addAsh();
@@ -820,7 +823,7 @@ export class LevelScene extends Phaser.Scene {
     }
   }
 
-  /** A bite: a heart less, she is thrown back, the screen flashes red. At zero she passes out. */
+  /** A bite: a heart less, she is thrown back, flushes red and flinches (the camera stays still). At zero she passes out. */
   private hurt(amount: number, dir: 1 | -1): void {
     if (this.mode !== 'play' && this.mode !== 'searching') return;
     if (!this.health.damage(amount)) return;
@@ -829,10 +832,43 @@ export class LevelScene extends Phaser.Scene {
     this.hero.vx = HURT.knockX * dir;
     if (this.hero.onGround) this.hero.vy = HURT.knockY;
     this.hurtTime = HURT.stun;
-    this.cameras.main.shake(140, 0.006);
-    this.cameras.main.flash(160, 160, 40, 30);
+    this.hurtFx = HURT.fx;
+    this.hitPuff(dir);
     services.analytics.track('hero_hurt', { hp: this.health.hp });
     if (this.health.dead) this.passOut();
+  }
+
+  /** The hit look: red fades out, the flinch springs back, and while she can't be bitten again she softly pulses. */
+  private drawHurt(dt: number): void {
+    this.hurtFx = Math.max(0, this.hurtFx - dt);
+    const k = this.hurtFx / HURT.fx;
+    const e = k * k * (3 - 2 * k);
+    if (e > 0) {
+      const c = Phaser.Display.Color.Interpolate.ColorWithColor(
+        Phaser.Display.Color.ValueToColor(0xffffff), Phaser.Display.Color.ValueToColor(0xff6a55), 100, Math.round(e * 100));
+      this.sprite.setTint(Phaser.Display.Color.GetColor(c.r, c.g, c.b));
+    } else this.sprite.clearTint();
+    // flinch: a little wider and lower, then a small bounce back
+    const wob = Math.sin((1 - k) * Math.PI * 2) * 0.04 * k;
+    this.sprite.setScale(HEROINE.scale * (1 + 0.08 * e + wob), HEROINE.scale * (1 - 0.07 * e - wob));
+    const pulse = 0.5 + 0.5 * Math.cos(this.time.now / 110);
+    this.sprite.setAlpha(this.health.invulnerable ? 0.55 + 0.45 * pulse : 1);
+  }
+
+  /** A few specks of dust kicked up where the bite landed, flying away from the dog and fading. */
+  private hitPuff(dir: 1 | -1): void {
+    const x = this.hero.centerX - dir * 8;
+    const y = this.hero.bottom - this.hero.params.height * 0.55;
+    for (let i = 0; i < 7; i++) {
+      const color = i % 3 === 0 ? 0xd9573f : 0xe9dcc4;
+      const dot = this.add.rectangle(x, y + (Math.random() - 0.5) * 16, 2, 2, color).setDepth(DEPTH.hero + 0.1);
+      const a = (Math.random() - 0.5) * 1.6;
+      const dist = 14 + Math.random() * 18;
+      this.tweens.add({
+        targets: dot, x: x + dir * Math.cos(a) * dist, y: dot.y + Math.sin(a) * dist - 6, alpha: 0,
+        duration: 320 + Math.random() * 160, ease: 'Cubic.easeOut', onComplete: () => dot.destroy(),
+      });
+    }
   }
 
   /** Too many bites: the screen goes dark, and she comes to on the porch by the front door (nothing is lost). */
@@ -907,7 +943,6 @@ export class LevelScene extends Phaser.Scene {
         const inFront = f > 0 ? dog.x < reachX && dog.x + dog.params.width > this.hero.centerX - 4 : dog.x + dog.params.width > reachX && dog.x < this.hero.centerX + 4;
         const level = dog.y < this.hero.bottom && dog.bottom > this.hero.bottom - this.hero.params.height;
         if (inFront && level && dog.hit(blow.damage, f)) {
-          this.cameras.main.shake(80, 0.004);
           services.analytics.track('dog_hit', { weapon: a.pipe ? 'pipe' : 'kick', hp: dog.hp });
         }
       }
@@ -1132,8 +1167,7 @@ export class LevelScene extends Phaser.Scene {
     this.updateAttack(dt);
     this.updateFires(dt);
     this.syncSprite();
-    // blinks while a bite cannot hurt her again
-    this.sprite.setAlpha(this.health.invulnerable && Math.floor(this.time.now / 80) % 2 === 0 ? 0.35 : 1);
+    this.drawHurt(dt);
     this.saver.update(deltaMs / 1000);
     this.updateRooms();
     this.updatePrompt();
@@ -1181,16 +1215,26 @@ export class LevelScene extends Phaser.Scene {
 
   private syncSprite(): void {
     const hero = this.hero;
-    this.sprite.setPosition(Math.round(hero.centerX + HEROINE.bodyOffsetX * hero.facing), Math.round(hero.bottom + this.stepLift));
-    this.sprite.setFlipX(hero.facing < 0);
+    // on a ladder she is seen from behind, right in the middle of it
+    const onLadder = hero.state === 'climb';
+    const offset = onLadder ? 0 : HEROINE.bodyOffsetX * hero.facing;
+    this.sprite.setPosition(Math.round(hero.centerX + offset), Math.round(hero.bottom + this.stepLift));
+    this.sprite.setFlipX(!onLadder && hero.facing < 0);
     if (this.mode === 'asleep' || this.mode === 'waking') return; // a story animation is playing
+    if (hero.mantle) {
+      showMantle(this.sprite, hero.mantle.t);
+      return;
+    }
     // kneeling while she goes through a crate
     const state: HeroState = this.mode === 'searching' ? 'crouch' : hero.state;
-    playHeroine(this.sprite, state, Math.abs(hero.vx));
-    // On a ladder the animation only moves while the hero moves.
+    playHeroine(this.sprite, state, Math.abs(state === 'climb' ? hero.vy : hero.vx));
+    // On a ladder the hands and feet move only while she moves: forwards going up, backwards going down.
     if (state === 'climb') {
       if (hero.vy === 0) this.sprite.anims.pause();
-      else this.sprite.anims.resume();
+      else {
+        this.sprite.anims.resume();
+        if (this.sprite.anims.inReverse !== hero.vy > 0) this.sprite.anims.reverse();
+      }
     }
   }
 

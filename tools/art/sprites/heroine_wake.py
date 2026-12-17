@@ -8,7 +8,7 @@ The upper body reuses the coordinates of the standing pose from heroine_anim.py,
 """
 import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rig import Rig, strip, gif, PAL, hx
+from rig import Rig, strip, gif, PAL, hx, hd_name
 
 PAL['scarf'], PAL['scarf_s'], PAL['scarf_h'] = '#5b6f8c', '#3e4c66', '#7f8ea3'   # slate, chosen by Ваня
 SKIN = ('skin', 'skin_s', 'skin_h'); HAIR = ('hair', 'hair_s', 'brick_h'); JACK = ('jacket', 'jacket_s', 'jacket_h')
@@ -97,20 +97,20 @@ def pose(hip, lean=0, head=(0, 0), eyes=True, foot_f=(42, 59), foot_b=(37, 59), 
 
 
 SIT = (18, 57)
-frames = [
-    pose(SIT, lean=-1, head=(2, 4), eyes=False, hand_f=(28, 61), hand_b=(24, 61)),          # 0 out cold
-    pose(SIT, lean=-1, head=(2, 5), eyes=False, hand_f=(28, 61), hand_b=(24, 61)),          # 1 breathing
-    pose(SIT, lean=0, head=(1, 2), eyes=False, hand_f=(28, 60), hand_b=(24, 61)),           # 2 head comes up
-    pose(SIT, lean=0, head=(0, 0), eyes=True, hand_f=(28, 55), hand_b=(23, 61), elbow=(0, 1)),  # 3 awake
-    pose(SIT, lean=3, foot_f=(33, 59), foot_b=(30, 59), knee=(1, -1),                       # 4 knees up
-         hand_f=(31, 49), hand_b=(12, 61), elbow=(0, 1)),
-    pose((22, 51), lean=6, foot_f=(31, 59), foot_b=(24, 59), knee=(1, -.2),                 # 5 crouch
-         hand_f=(34, 50), hand_b=(30, 51), elbow=(0, 1), boots_up=False),
-    pose((25, 45), lean=3, foot_f=(30, 59), foot_b=(22, 59), knee=(1, 0),                   # 6 rising
-         hand_f=(33, 44), hand_b=(28, 45), elbow=(0, 1), boots_up=False),
-]
-os.makedirs(OUT, exist_ok=True)
-strip(frames).save(os.path.join(OUT, 'heroine_wake_48x64_7f.png'))
-if len(sys.argv) > 1:
-    gif(frames, os.path.join(OUT, 'heroine_wake_preview_x6.gif'), 6, hx(PAL['bg']) + (255,), 400)
-print('ok')
+if __name__ == '__main__':
+    frames = [pose(SIT, lean=-1, head=(2, 4), eyes=False, hand_f=(28, 61), hand_b=(24, 61)),          # 0 out cold
+        pose(SIT, lean=-1, head=(2, 5), eyes=False, hand_f=(28, 61), hand_b=(24, 61)),          # 1 breathing
+        pose(SIT, lean=0, head=(1, 2), eyes=False, hand_f=(28, 60), hand_b=(24, 61)),           # 2 head comes up
+        pose(SIT, lean=0, head=(0, 0), eyes=True, hand_f=(28, 55), hand_b=(23, 61), elbow=(0, 1)),  # 3 awake
+        pose(SIT, lean=3, foot_f=(33, 59), foot_b=(30, 59), knee=(1, -1),                       # 4 knees up
+             hand_f=(31, 49), hand_b=(12, 61), elbow=(0, 1)),
+        pose((22, 51), lean=6, foot_f=(31, 59), foot_b=(24, 59), knee=(1, -.2),                 # 5 crouch
+             hand_f=(34, 50), hand_b=(30, 51), elbow=(0, 1), boots_up=False),
+        pose((25, 45), lean=3, foot_f=(30, 59), foot_b=(22, 59), knee=(1, 0),                   # 6 rising
+             hand_f=(33, 44), hand_b=(28, 45), elbow=(0, 1), boots_up=False),
+    ]
+    os.makedirs(OUT, exist_ok=True)
+    strip(frames).save(os.path.join(OUT, hd_name('heroine_wake_48x64_7f.png')))
+    if len(sys.argv) > 1:
+        gif(frames, os.path.join(OUT, 'heroine_wake_preview_x6.gif'), 6, hx(PAL['bg']) + (255,), 400)
+    print('ok')

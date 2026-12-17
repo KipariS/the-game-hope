@@ -1,13 +1,13 @@
 """Heroine 48x64: idle, walk (12 frames), run (12 frames). Compact backpack. Built on rig.py."""
 import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rig import Rig, ik, strip, gif, PAL, hx
+from rig import Rig, ik, strip, gif, PAL, hx, hd_name
 # Scarf colour (Ваня: hair and scarf were both orange). Variants tried: bone, slate, olive; Ваня chose slate.
 SCARF_COLOURS = {'bone': ('#e8d9b0', '#b9a582', '#f6ecd0'), 'slate': ('#5b6f8c', '#3e4c66', '#7f8ea3'),
                  'olive': ('#8a8f52', '#62673a', '#aab070')}
 PAL['scarf'], PAL['scarf_s'], PAL['scarf_h'] = SCARF_COLOURS[os.environ.get('SCARF', 'slate')]
 
-OUT = sys.argv[1] if len(sys.argv) > 1 else '/home/user/art/out4'
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../src/assets/sprites/heroine')
 os.makedirs(OUT, exist_ok=True)
 SKIN = ('skin', 'skin_s', 'skin_h'); HAIR = ('hair', 'hair_s', 'brick_h'); JACK = ('jacket', 'jacket_s', 'jacket_h')
 PANT = ('pants', 'pants_s', 'floor'); PANT_B = ('pants_s', 'bg_s', 'pants'); BOOT = ('boots', 'outline', 'boots_h')
@@ -119,16 +119,7 @@ N = 12
 walk = [heroine(i / N) for i in range(N)]
 run = [heroine(i / N, 'run') for i in range(N)]
 idle = heroine(None)
-strip(walk).save(os.path.join(OUT, 'heroine_walk_48x64_12f.png'))
-strip(run).save(os.path.join(OUT, 'heroine_run_48x64_12f.png'))
-idle.save(os.path.join(OUT, 'heroine_idle_48x64.png'))
-bg = hx(PAL['bg']) + (255,)
-gif(walk, os.path.join(OUT, 'heroine_walk12_preview_x6.gif'), 6, bg, 75)
-gif(run, os.path.join(OUT, 'heroine_run12_preview_x6.gif'), 6, bg, 45)
-from PIL import Image
-sheet = Image.new('RGBA', (13 * 52 * 3, 2 * 68 * 3), bg)
-for row, fr in enumerate(([idle] + walk, [idle] + run)):
-    for i, f in enumerate(fr):
-        sheet.alpha_composite(f.resize((48 * 3, 64 * 3), Image.NEAREST), (i * 52 * 3 + 6, row * 68 * 3 + 6))
-sheet.save(os.path.join(OUT, '_review_walk_run.png'))
+strip(walk).save(os.path.join(OUT, hd_name('heroine_walk_48x64_12f.png')))
+strip(run).save(os.path.join(OUT, hd_name('heroine_run_48x64_12f.png')))
+idle.save(os.path.join(OUT, hd_name('heroine_idle_48x64.png')))
 print('ok')

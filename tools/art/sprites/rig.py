@@ -1,4 +1,10 @@
-"""Tiny pixel 'rig': draw named parts as masks, shade per part, outline. Shared by heroine and dog."""
+"""Tiny pixel 'rig': draw named parts as masks, shade per part, outline. Shared by heroine and dog.
+
+Poses are written in 1x coordinates (heroine 48x64). With HD=2 in the environment every part is drawn at
+2x density (96x128) and shaded by volume: a normal is guessed from each part's silhouette and lit by the
+sunset (5 hue-shifted tones per colour, warm rim on the sun side, softer selective outline). HD files are
+saved with `@2x` in their name, so the game shows them at the same size with twice the detail.
+"""
 import math, os
 from PIL import Image, ImageDraw
 SRC = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'make_art.py')).read()
@@ -6,15 +12,51 @@ _g = {}
 exec(SRC[:SRC.index('panels = []')].replace('os.makedirs(OUT, exist_ok=True)', ''), _g)
 PAL = _g['PALETTES']['A']; hx = _g['hx']
 
+HD = int(os.environ.get('HD', '1'))
+
+
+def hd_name(name):
+    """`heroine_walk_48x64_12f.png` -> `heroine_walk_48x64_12f@2x.png` when drawing at 2x."""
+    return name if HD == 1 else name.replace('.png', f'@{HD}x.png')
+
+
+class _Scaled:
+    """ImageDraw in 1x coordinates on an HD canvas."""
+    def __init__(self, d, s):
+        self.d, self.s = d, s
+    def _p(self, v):
+        if v and isinstance(v[0], (list, tuple)):
+            return [(x * self.s, y * self.s) for x, y in v]
+        return [c * self.s for c in v]
+    def _box(self, b):
+        b = self._p(b); return (b[0], b[1], b[2] + self.s - 1, b[3] + self.s - 1)
+    def line(self, pts, fill, width=1):
+        self.d.line(self._p(pts), fill, max(1, int(round(width * self.s))))
+        for x, y in self._p(pts):   # round joints, like a thick brush
+            r = width * self.s / 2 - .5
+            self.d.ellipse((x - r, y - r, x + r, y + r), fill)
+    def ellipse(self, b, fill): self.d.ellipse(self._p(b), fill)
+    def polygon(self, p, fill): self.d.polygon(self._p(p), fill)
+    def rectangle(self, b, fill): self.d.rectangle(self._box(b), fill)
+    def rounded_rectangle(self, b, r, fill): self.d.rounded_rectangle(self._box(b), r * self.s, fill)
+    def chord(self, b, a0, a1, fill): self.d.chord(self._p(b), a0, a1, fill)
+
+
 class Rig:
     def __init__(self, w, h):
-        self.W, self.H = w, h; self.parts = {}; self.order = []; self.details = []
+        self.S = HD
+        self.W, self.H = w * HD, h * HD; self.parts = {}; self.order = []; self.details = []
     def part(self, name, roles, fn, rim=True):
-        m = Image.new('L', (self.W, self.H), 0); fn(ImageDraw.Draw(m))
+        m = Image.new('L', (self.W, self.H), 0); d = ImageDraw.Draw(m)
+        fn(d if self.S == 1 else _Scaled(d, self.S))
         self.parts[name] = (m, roles, rim); self.order.append(name)
     def put(self, x, y, role):
-        self.details.append((int(round(x)), int(round(y)), role))
+        self.details.append((x, y, role))
     def render(self, top_rim=('hair', 'roll', 'pack', 'scarf', 'face', 'body', 'head')):
+        if self.S > 1:
+            from rig_hd import render_hd
+            return render_hd(self)
+        self.details = [(int(round(x)), int(round(y)), r) for x, y, r in self.details]
         W, H = self.W, self.H
         ids = [[None] * W for _ in range(H)]
         for n in self.order:
@@ -66,6 +108,7 @@ def strip(frames):
     return s
 
 def gif(frames, path, scale, bg, ms):
+    scale = max(1, scale // HD)
     out = []
     for f in frames:
         c = Image.new('RGBA', (f.width + 8, f.height + 4), bg); c.alpha_composite(f, (4, 2))

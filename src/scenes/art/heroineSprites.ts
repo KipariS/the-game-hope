@@ -2,6 +2,7 @@
 import Phaser from 'phaser';
 import type { HeroState } from '../../core/platformer/hero';
 import config from '../../content/heroine-sprites.json';
+import { densityOfUrl } from './hd';
 
 interface AnimDef {
   sheet: string;
@@ -29,9 +30,14 @@ const urlOf = (file: string): string => {
 
 const key = (sheet: string) => `heroine-${sheet}`;
 
+/** Pixels per world unit of the heroine's sheets (all the same: `@2x` in their names). */
+const DENSITY = densityOfUrl(sheets[anims.idle.sheet]);
+
 export const HEROINE = {
   /** First frame, to create the sprite with. */
   texture: key(anims.idle.sheet),
+  /** Scale for the sprite, so a frame covers frameWidth × frameHeight world units. */
+  scale: 1 / DENSITY,
   /** Horizontal offset from the hitbox center to the sprite center (the backpack makes the drawing wider). */
   bodyOffsetX: config.frameWidth / 2 - config.bodyCenterX,
 };
@@ -46,7 +52,7 @@ const animKey = (name: AnimName) => `heroine-${name}`;
 
 export function preloadHeroine(scene: Phaser.Scene): void {
   for (const [name, file] of Object.entries(sheets)) {
-    scene.load.spritesheet(key(name), urlOf(file), { frameWidth: config.frameWidth, frameHeight: config.frameHeight });
+    scene.load.spritesheet(key(name), urlOf(file), { frameWidth: config.frameWidth * densityOfUrl(file), frameHeight: config.frameHeight * densityOfUrl(file) });
   }
 }
 
@@ -85,6 +91,14 @@ export function playHeroine(sprite: Phaser.GameObjects.Sprite, state: HeroState,
   const name = heroineAnim(state, speed);
   sprite.anims.play(animKey(name), true);
   sprite.anims.timeScale = timeScale(name, speed);
+}
+
+/** Pull-up: the frame follows its progress `t` (0..1). */
+export function showMantle(sprite: Phaser.GameObjects.Sprite, t: number): void {
+  const frame = config.mantleFrames.filter((edge) => t >= edge).length;
+  sprite.anims.stop();
+  sprite.setFrame(anims.mantle.frames[frame]);
+  if (sprite.texture.key !== key(anims.mantle.sheet)) sprite.setTexture(key(anims.mantle.sheet), anims.mantle.frames[frame]);
 }
 
 /** Animation speed multiplier, so feet do not slide: faster steps when moving faster. */

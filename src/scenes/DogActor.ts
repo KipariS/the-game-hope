@@ -3,18 +3,19 @@
 import Phaser from 'phaser';
 import { Dog, type DogEvent, type DogParams, type DogTarget } from '../core/dog';
 import type { LevelGrid } from '../core/platformer/level';
-import idleUrl from '../assets/sprites/dog/dog_idle_64x36.png';
-import runUrl from '../assets/sprites/dog/dog_run_64x36_6f.png';
+import idleUrl from '../assets/sprites/dog/dog_idle_64x36@2x.png';
+import runUrl from '../assets/sprites/dog/dog_run_64x36_6f@2x.png';
 import { UI_FONT } from './ui/pixelUi';
 
 const IDLE = 'dog-idle';
 const RUN = 'dog-run';
-/** The drawing is 64×36 and faces left; its paws touch the bottom row. */
+/** The drawing is 64×36 world units (drawn at 2×: 128×72) and faces left; its paws touch the bottom row. */
 const FRAME_H = 36;
+const D = 2;
 
 export function preloadDog(scene: Phaser.Scene): void {
   scene.load.image(IDLE, idleUrl);
-  scene.load.spritesheet(RUN, runUrl, { frameWidth: 64, frameHeight: FRAME_H });
+  scene.load.spritesheet(RUN, runUrl, { frameWidth: 64 * D, frameHeight: FRAME_H * D });
 }
 
 function createDogAnims(scene: Phaser.Scene): void {
@@ -79,17 +80,17 @@ export class DogActor {
     s.setPosition(Math.round(d.centerX), Math.round(d.bottom));
     s.setFlipX(d.facing > 0);
     const moving = Math.abs(d.vx) > 5;
-    s.setScale(1, 1);
+    s.setScale(1 / D, 1 / D);
     s.angle = 0;
     if (d.state === 'windup') {
       // crouches, about to spring
       s.anims.stop();
       s.setTexture(IDLE);
-      s.setScale(1.06, 0.9);
+      s.setScale(1.06 / D, 0.9 / D);
     } else if (d.state === 'lunge') {
       s.anims.stop();
       s.setTexture(RUN, 2);
-      s.setScale(1.12, 0.95);
+      s.setScale(1.12 / D, 0.95 / D);
     } else if (d.state === 'stunned') {
       s.anims.stop();
       s.setTexture(IDLE);
@@ -101,7 +102,7 @@ export class DogActor {
       s.anims.stop();
       s.setTexture(IDLE);
       // breathing while it lies in wait
-      if (d.state === 'rest') s.setScale(1, 1 + 0.02 * Math.sin(this.scene.time.now / 400));
+      if (d.state === 'rest') s.setScale(1 / D, (1 + 0.02 * Math.sin(this.scene.time.now / 400)) / D);
     }
     this.mark?.setPosition(Math.round(d.centerX), Math.round(d.y - 14));
   }
