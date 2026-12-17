@@ -10,7 +10,7 @@ import skyUrl from '../assets/levels/start/sky@2x.png';
 import cityFarUrl from '../assets/levels/start/city_far@2x.png';
 import cityNearUrl from '../assets/levels/start/city_near@2x.png';
 import worldUrl from '../assets/levels/start/world.png';
-import facadeUrl from '../assets/levels/start/facade.png';
+import facadeUrl from '../assets/levels/start/facade@2x.png';
 import { MENU_FONT } from './ui/fonts';
 import { createSounds, playUi, WIND, type UiSound } from './ui/sound';
 
@@ -94,7 +94,7 @@ export class TitleScene extends Phaser.Scene {
     loadArt(this, 'level-sky', skyUrl);
     for (const l of PARALLAX) loadArt(this, l.key, l.url);
     this.load.image('level-world', worldUrl);
-    this.load.image('level-facade', facadeUrl);
+    loadArt(this, 'level-facade', facadeUrl);
   }
 
   create(): void {
@@ -420,7 +420,7 @@ export class TitleScene extends Phaser.Scene {
       return { sprite, speed: l.speed, offset };
     });
     this.add.image(-SHOT.scrollX, -SHOT.scrollY, 'level-world').setOrigin(0);
-    this.add.image(SHOT.house.x - SHOT.scrollX, SHOT.house.y - SHOT.scrollY, 'level-facade').setOrigin(0);
+    addArt(this, SHOT.house.x - SHOT.scrollX, SHOT.house.y - SHOT.scrollY, 'level-facade').setOrigin(0);
 
     // a soft dark band on the left so the menu reads well, and a vignette at the top and bottom
     if (!this.textures.exists('menu-shade')) {

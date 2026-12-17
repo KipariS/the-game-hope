@@ -4,7 +4,7 @@ drainpipe from the eaves into the rain barrel.
 
 Run:  python3 tools/art/bake_yard.py [level-name]      (default: start; after make_level_start.py)
 Reads: the `yard` rectangle and the yard's `inspect` / `container` points in src/assets/levels/<level>.json
-Writes src/assets/levels/<level>/yard.png (the size of the `yard` rectangle, bottom edge = ground line).
+Writes src/assets/levels/<level>/yard@2x.png (2 px per world unit, see hd2x.py; the size of the `yard` rectangle, bottom edge = ground line).
 
 The things she can search (junk heap, dustbin, barrel) are sprites from make_items.py, placed by the
 game at their points; this picture is what stands behind them. Everything is placed relative to the
@@ -23,6 +23,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from palette import rgba  # noqa: E402
+from hd2x import save_hd  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 LEVEL = sys.argv[1] if len(sys.argv) > 1 else 'start'
@@ -374,5 +375,5 @@ for sx in range(GATE1 + 10, YW - 20, 34):
 stones.done()
 
 out = ROOT / f'src/assets/levels/{LEVEL}/yard.png'
-img.save(out)
+save_hd(img, out)   # yard@2x.png: 2 px per world unit with half-pixel detail (hd2x.py)
 print(f'baked {LEVEL} yard: {YW}x{YH} at ({YX}, {YY})')
