@@ -3,7 +3,8 @@
 Run:  python3 tools/art/bake_level.py [level-name]      (default: start)
 Reads: src/assets/levels/<level>.json  (tile property `material` says what to paint)
 Writes src/assets/levels/<level>/:
-  world.png     everything the hero stands on and walks past, level-sized, transparent sky and windows
+  world.png     (1×, read by bake_house.py) and world@2x-0.png, -1, ... (what the game shows, 2× in columns)
+                everything the hero stands on and walks past, level-sized, transparent sky and windows
   (sky and distant city: tools/art/bake_sky2x.py)
   roof          background cells with material `roof` get a gable roof with a chimney (decoration)
 
@@ -21,6 +22,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from palette import rgb, rgba  # noqa: E402
+from hd2x import save_hd_tiles  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 LEVEL = sys.argv[1] if len(sys.argv) > 1 else 'start'
@@ -809,7 +811,8 @@ for ty in range(GH - 1):
 
 out_dir = ROOT / f'src/assets/levels/{LEVEL}'
 out_dir.mkdir(exist_ok=True)
-img.save(out_dir / 'world.png', optimize=True)
+img.save(out_dir / 'world.png', optimize=True)   # 1×: only bake_house.py reads it (basement), the game doesn't
+save_hd_tiles(img, out_dir / 'world.png', keep_1x=True)   # what the game shows: world@2x-0.png, -1, ... (hd2x.py)
 
 # The sky and the distant city are baked at 2x by tools/art/bake_sky2x.py.
 print(f'baked {LEVEL}: world {W}x{H}, {len(windows) if xs else 0} windows')

@@ -5,16 +5,19 @@ import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, RENDER_SCALE } from '../../config';
 import { itemDef, t } from '../../content';
 import iconsJson from '../../content/item-icons.json';
-import itemsSheetUrl from '../../assets/sprites/items/items_16.png';
+import itemsSheetUrl from '../../assets/sprites/items/items_16@2x.png';
 import { moveStack, type Inventory } from '../../core/inventory';
 import type { ItemCategory } from '../../core/types';
 
 const FONT = 'monospace';
 export const ITEMS_TEXTURE = 'items16';
 const icons = iconsJson.frames as Record<string, number>;
+/** The icon sheet is drawn at 2× (tools/art/make_items.py): frames are 2 × iconsJson.size, scales below are halved. */
+export const ICON_DENSITY = 2;
 
 export function preloadItemIcons(scene: Phaser.Scene): void {
-  scene.load.spritesheet(ITEMS_TEXTURE, itemsSheetUrl, { frameWidth: iconsJson.size, frameHeight: iconsJson.size });
+  const size = iconsJson.size * ICON_DENSITY;
+  scene.load.spritesheet(ITEMS_TEXTURE, itemsSheetUrl, { frameWidth: size, frameHeight: size });
 }
 
 export function iconFrame(itemId: string): number {
@@ -33,7 +36,7 @@ const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
 
 const SLOT = 84;
 const GAP = 8;
-const ICON_SCALE = 4;
+const ICON_SCALE = 4 / ICON_DENSITY;
 const DEPTH = 40;
 const C = {
   shade: 0x0b0d12,

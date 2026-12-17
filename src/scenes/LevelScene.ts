@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, UI_SCALE } from '../config';
 import { SceneLighting } from './art/lighting';
-import { addArt, addStrip, artHeight, loadArt, scrollStrip } from './art/hd';
+import { addArt, addArtTiles, addStrip, artHeight, loadArt, loadArtTiles, scrollStrip } from './art/hd';
 import { asBackdrop, installPixelView, viewLeft, type PixelView } from './pixelView';
 import { items, lootTables, note, t } from '../content';
 import heroParams from '../content/hero.json';
@@ -13,7 +13,6 @@ import { DEFAULT_SEARCH_TIME, LootState, type Container, type LootSaveData } fro
 import type { Inventory } from '../core/inventory';
 import { LevelSave, type HeroSpot, type WorldState } from './LevelSave';
 import startLevel from '../assets/levels/start.json';
-import worldUrl from '../assets/levels/start/world.png';
 import skyUrl from '../assets/levels/start/sky@2x.png';
 import cityFarUrl from '../assets/levels/start/city_far@2x.png';
 import cityNearUrl from '../assets/levels/start/city_near@2x.png';
@@ -22,7 +21,6 @@ import facadeUrl from '../assets/levels/start/facade@2x.png';
 import basementUrl from '../assets/levels/start/basement@2x.png';
 import hatchUrl from '../assets/levels/start/hatch@2x.png';
 import yardUrl from '../assets/levels/start/yard@2x.png';
-import roadUrl from '../assets/levels/start/road.png';
 import shovelUrl from '../assets/sprites/props/shovel_stuck.png';
 import ashUrl from '../assets/sprites/props/ash_heap.png';
 import heartsUrl from '../assets/sprites/props/hearts_9x8.png';
@@ -46,6 +44,9 @@ import { cleanDogName, withDogName } from '../core/dogName';
 import type { Accent } from './ui/pixelUi';
 
 // Crate sprites: src/assets/sprites/containers/<look>_closed.png and <look>_open.png (tools/art/make_items.py).
+// The level's ground and walls, and the road, as 2× columns (tools/art/bake_level.py, bake_road.py).
+const worldUrls = import.meta.glob('../assets/levels/start/world@2x-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const roadUrls = import.meta.glob('../assets/levels/start/road@2x-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const crateUrls = import.meta.glob('../assets/sprites/containers/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 
 const FONT = 'monospace';
@@ -168,6 +169,9 @@ export class LevelScene extends Phaser.Scene {
   private healthHud!: HealthHud;
   /** Seconds left of being thrown back after a bite (no steering). */
   private hurtTime = 0;
+  /** How many columns the 2× pictures of the level and of the road are cut into. */
+  private worldPieces = 0;
+  private roadPieces = 0;
   /** Seconds left of the hit look: a warm red tint and a squash that ease out (the screen stays still). */
   private hurtFx = 0;
   /** Her swing: time since it started (the blow lands at ATTACK.hitAt), and the pipe in her hand. */
@@ -189,7 +193,7 @@ export class LevelScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image('level-world', worldUrl);
+    this.worldPieces = loadArtTiles(this, 'level-world', worldUrls);
     loadArt(this, 'level-sky', skyUrl);
     for (const l of PARALLAX) loadArt(this, l.key, l.url);
     loadArt(this, 'level-interior', interiorUrl);
@@ -197,14 +201,14 @@ export class LevelScene extends Phaser.Scene {
     loadArt(this, 'level-basement', basementUrl);
     loadArt(this, 'hatch-lid', hatchUrl);
     loadArt(this, 'level-yard', yardUrl);
-    this.load.image('level-road', roadUrl);
+    this.roadPieces = loadArtTiles(this, 'level-road', roadUrls);
     this.load.image('prop-shovel', shovelUrl);
     this.load.image('prop-ash', ashUrl);
     this.load.image('prop-pipe', pipeSwingUrl);
     this.load.spritesheet(HEARTS_TEXTURE, heartsUrl, { frameWidth: 9, frameHeight: 8 });
     preloadFire(this);
     preloadDog(this);
-    for (const [path, url] of Object.entries(crateUrls)) this.load.image('crate-' + path.split('/').pop()!.replace('.png', ''), url);
+    for (const [path, url] of Object.entries(crateUrls)) loadArt(this, 'crate-' + path.split('/').pop()!.replace(/(@\dx)?\.png$/, ''), url);
     preloadItemIcons(this);
     preloadHeroine(this);
   }
@@ -244,13 +248,13 @@ export class LevelScene extends Phaser.Scene {
       const sprite = asBackdrop(addStrip(this, 0, GAME_HEIGHT - SKYLINE_LIFT - h, GAME_WIDTH, l.key).setOrigin(0).setScrollFactor(0));
       return { sprite, factor: l.factor };
     });
-    this.add.image(0, 0, 'level-world').setOrigin(0);
+    addArtTiles(this, 0, 0, 'level-world', this.worldPieces);
     // the yard by the house (fence, tree, doghouse...), painted by tools/art/bake_yard.py over the `yard` rectangle
     const yard = level.objects.find((o) => o.type === 'yard');
     if (yard) addArt(this, yard.x, yard.y, 'level-yard').setOrigin(0).setDepth(DEPTH.yard);
     // the road to the hospital right of the house (car, bus stop, ambulance, the gate), tools/art/bake_road.py
     const road = level.objects.find((o) => o.type === 'road');
-    if (road) this.add.image(road.x, road.y, 'level-road').setOrigin(0).setDepth(DEPTH.yard);
+    if (road) addArtTiles(this, road.x, road.y, 'level-road', this.roadPieces).forEach((i) => i.setDepth(DEPTH.yard));
     this.addHouse(level);
     const chimney = level.objects.find((o) => o.type === 'chimney');
     this.smoke = chimney ? new ChimneySmoke(this, chimney.x, chimney.y, DEPTH.facade + 0.1) : undefined;
@@ -443,7 +447,7 @@ export class LevelScene extends Phaser.Scene {
         u.container = this.loot.containers.add(obj.name, table);
         // `painted`: the car's trunk and the ambulance are part of the road picture, no crate sprite
         if (obj.props.painted !== 'yes') {
-          u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), this.crateTexture(obj, false)).setOrigin(0.5, 1).setDepth(depth);
+          u.sprite = addArt(this, Math.round(obj.x), Math.round(obj.y), this.crateTexture(obj, false)).setOrigin(0.5, 1).setDepth(depth);
         }
       }
       if (kind === 'hearth') u.hearth = this.makeHearth(obj, depth);
@@ -665,7 +669,7 @@ export class LevelScene extends Phaser.Scene {
     const sprite = u.sprite;
     if (sprite) {
       sprite.setTexture(this.crateTexture(u.obj, true));
-      this.tweens.add({ targets: sprite, scaleY: 1.06, duration: 80, yoyo: true });
+      this.tweens.add({ targets: sprite, scaleY: sprite.scaleY * 1.06, duration: 80, yoyo: true });
     }
     services.analytics.track('crate_searched', { crate: u.obj.name, items: u.container!.inventory.toJSON().slots.filter(Boolean) });
     this.mode = 'inventory'; // nothing moves during the short pause before the window opens

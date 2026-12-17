@@ -75,6 +75,7 @@ this.events.once(Phaser.Scenes.Events.SHUTDOWN, off);
 - Свет (`src/scenes/art/lighting.ts`, Phaser 4 lights, только WebGL): в доме приглушённо, горящий камин и печь освещают комнату и Нору. Объект участвует в свете после `lighting.lit(...)`.
 - Небо и дальний город ×2 печёт `python3 tools/art/bake_sky2x.py` (нужен numpy): 11 ступеней заката, облака с подсветкой снизу, лучи, город в два слоя с дымкой. Горящих окон по-прежнему 3 + 1.
 - Героиня и собака ×2 рисуются кодом в `tools/art/sprites/` (нужны numpy и Pillow). Позы задаются в старых единицах (кадр 48×64), `HD=2` (по умолчанию) рисует их вдвое плотнее с объёмом (`rig_hd.py`: свет закатного солнца справа, тени, текстуры волос, ткани, рюкзака, шерсти). Запуск из папки `tools/art/sprites`: `python3 heroine_anim.py` (стоит, ходьба, бег), `heroine_wake.py`, `heroine_crawl.py`, `heroine_climb.py` (лестница 8 кадров со спины и подтягивание на уступ 5 кадров), `dog64.py`. Файлы ложатся в `src/assets/sprites/*/…@2x.png`.
+- Земля и стены уровня (`world@2x-0.png`, `-1`, …) и дорога (`road@2x-…`) нарезаны столбцами по 4096 px: такую ширину текстуры принимают и телефоны. Иконки вещей и ящики тоже ×2.
 - Дом, подвал, крышку люка и дворик скрипты раскладывают в единицах мира, а сохраняют в ×2 (`tools/art/hd2x.py`): сглаженные диагонали, полупиксельные фаски (сверху и справа свет заката, снизу и слева тень), волокна дерева, щербинки кирпича и штукатурки. Файлы `*@2x.png`.
 - По лестнице Нора лезет, только пока жмёшь W/S: вверх кадры идут вперёд, вниз назад. Подтягивание показывает кадр по ходу движения (`mantleFrames` в `src/content/heroine-sprites.json`).
 
@@ -135,7 +136,7 @@ this.events.once(Phaser.Scenes.Events.SHUTDOWN, off);
 python3 tools/art/bake_level.py            # рисует src/assets/levels/start/*.png
 python3 tools/art/bake_house.py            # фасад, обстановка комнат, подвал и крышка люка: facade@2x.png, interior@2x.png, basement@2x.png, hatch@2x.png
 python3 tools/art/bake_yard.py             # дворик слева от дома (прямоугольник `yard`): yard@2x.png
-python3 tools/art/bake_road.py             # дорога в больницу справа (прямоугольник `road`): road.png
+python3 tools/art/bake_road.py             # дорога в больницу справа (прямоугольник `road`): road@2x-0.png, road@2x-1.png
 python3 tools/art/make_props.py            # (из папки tools/art) огонь, лопата в грядке, зола, сердечки, труба в руке
 python3 tools/art/make_items.py            # (из папки tools/art) иконки вещей и ящики, в том числе куча мусора, бак и бочка
 python3 tools/make_level_start.py          # (если правишь стартовый уровень в ASCII, а не в Tiled)

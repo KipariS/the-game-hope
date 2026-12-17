@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { BUILD_ID, GAME_HEIGHT, GAME_WIDTH } from '../config';
-import { addArt, addStrip, artHeight, loadArt, scrollStrip } from './art/hd';
+import { addArt, addArtTiles, addStrip, artHeight, loadArt, loadArtTiles, scrollStrip } from './art/hd';
 import { installPixelView, type PixelView } from './pixelView';
 import { t } from '../content';
 import { VOLUME_STEP, type TouchButtons } from '../core/settings';
@@ -9,7 +9,6 @@ import { services } from '../services';
 import skyUrl from '../assets/levels/start/sky@2x.png';
 import cityFarUrl from '../assets/levels/start/city_far@2x.png';
 import cityNearUrl from '../assets/levels/start/city_near@2x.png';
-import worldUrl from '../assets/levels/start/world.png';
 import facadeUrl from '../assets/levels/start/facade@2x.png';
 import { MENU_FONT } from './ui/fonts';
 import { createSounds, playUi, WIND, type UiSound } from './ui/sound';
@@ -72,7 +71,11 @@ interface Page {
  * Title screen with the main menu: Continue (when there is a save), New game, Settings.
  * Keyboard (↑↓ / WS, Enter / Space / E, ← →, Esc), mouse and touch all work.
  */
+// The level's ground behind the house, as 2× columns (tools/art/bake_level.py).
+const worldUrls = import.meta.glob('../assets/levels/start/world@2x-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+
 export class TitleScene extends Phaser.Scene {
+  private worldPieces = 0;
   private page!: Page;
   private pageObjects: Phaser.GameObjects.GameObject[] = [];
   private rowTexts: { row: Row; label: Phaser.GameObjects.Text; value?: Phaser.GameObjects.Text; sub?: Phaser.GameObjects.Text }[] = [];
@@ -93,7 +96,7 @@ export class TitleScene extends Phaser.Scene {
   preload(): void {
     loadArt(this, 'level-sky', skyUrl);
     for (const l of PARALLAX) loadArt(this, l.key, l.url);
-    this.load.image('level-world', worldUrl);
+    this.worldPieces = loadArtTiles(this, 'level-world', worldUrls);
     loadArt(this, 'level-facade', facadeUrl);
   }
 
@@ -419,7 +422,7 @@ export class TitleScene extends Phaser.Scene {
       scrollStrip(sprite, offset);
       return { sprite, speed: l.speed, offset };
     });
-    this.add.image(-SHOT.scrollX, -SHOT.scrollY, 'level-world').setOrigin(0);
+    addArtTiles(this, -SHOT.scrollX, -SHOT.scrollY, 'level-world', this.worldPieces);
     addArt(this, SHOT.house.x - SHOT.scrollX, SHOT.house.y - SHOT.scrollY, 'level-facade').setOrigin(0);
 
     // a soft dark band on the left so the menu reads well, and a vignette at the top and bottom

@@ -113,7 +113,7 @@ def hd(img, seed=7, bevel=True, grain=True, pits=True):
         streak = _smear_x(rng.uniform(-1, 1, (H, W)).astype(np.float32), 12)
         k += np.where(wood, 0.09 * streak / (np.abs(streak).max() + 1e-6), 0)
         # brick and plaster: pits (darker specks) and a few pale grains
-        stone = (((hue < 20) | (hue > 345)) & (sat > 0.4) | (sat < 0.3) & (val > 0.5) & (hue < 45)) & pits
+        stone = (((hue < 20) | (hue > 345)) & (sat > 0.4) & (val > 0.45) | (sat < 0.3) & (val > 0.5) & (hue < 45)) & pits
         r = rng.random((H, W))
         k = np.where(stone & (r < 0.025), k * 0.88, k)
         k = np.where(stone & (r > 0.985), k * 1.08, k)
@@ -130,6 +130,23 @@ def save_hd(img, path, **kw):
     if path.exists():
         path.unlink()
     return out
+
+
+def save_hd_tiles(img, path, tile=2048, keep_1x=False, **kw):
+    """Like save_hd, but cut into columns `tile` world units wide: `name@2x-0.png`, `name@2x-1.png`, ...
+    (a 2× picture of a long level is wider than the textures phones and many GPUs accept: keep each <= 4096 px)."""
+    path = Path(path)
+    for old in path.parent.glob(f'{path.stem}@2x-*{path.suffix}'):
+        old.unlink()
+    big = hd(img, **kw)
+    outs = []
+    for i, x in enumerate(range(0, img.width, tile)):
+        out = path.with_name(f'{path.stem}@2x-{i}{path.suffix}')
+        big.crop((x * 2, 0, min(img.width, x + tile) * 2, big.height)).save(out)
+        outs.append(out)
+    if not keep_1x and path.exists():
+        path.unlink()
+    return outs
 
 
 if __name__ == '__main__':
