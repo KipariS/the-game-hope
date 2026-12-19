@@ -24,4 +24,8 @@ jobs:
         with:
           folder: dist
           branch: gh-pages
-          clean-exclude: pr-preview/
+          # assets/ is kept: a browser that still has the previous index.html cached (GitHub Pages caches it for
+          # up to 10 minutes) asks for the previous hashed files; deleting them showed green "missing texture" boxes.
+          clean-exclude: |
+            pr-preview/
+            assets/
