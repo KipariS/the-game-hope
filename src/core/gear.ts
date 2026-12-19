@@ -1,7 +1,7 @@
 // What she wears and how much she can carry. Pure logic, no Phaser.
 //
 // She always has BASE_CARRY slots (pockets, hands, a bag on the belt). A backpack on her back adds its
-// `bagSlots`. Her body has eight places for gear: head, torso, legs, two trinkets, the backpack and two hands.
+// `bagSlots`. Her body has eight places for gear: head, torso, legs, two trinkets, the backpack, two hands and a bag.
 import { Inventory, moveStack, type InventoryData } from './inventory';
 import type { EquipSlot, ItemDef } from './types';
 
@@ -10,9 +10,9 @@ export const BASE_CARRY = 6;
 
 /**
  * Her body, slot by slot (the order of `Gear.worn.slots`). New places go at the end, so older saves keep theirs.
- * The hands: 6 = right hand, 7 = left hand.
+ * The hands: 6 = right hand, 7 = left hand. 8 = a bag (on the shoulder or the belt): it can add carry slots too.
  */
-export const EQUIP_SLOTS: readonly EquipSlot[] = ['head', 'torso', 'legs', 'trinket', 'trinket', 'backpack', 'hand', 'hand'];
+export const EQUIP_SLOTS: readonly EquipSlot[] = ['head', 'torso', 'legs', 'trinket', 'trinket', 'backpack', 'hand', 'hand', 'bag'];
 
 /** A name for one body slot: the two hands are told apart ("правая рука" / "левая рука"). */
 export function slotLabelKey(index: number): string {

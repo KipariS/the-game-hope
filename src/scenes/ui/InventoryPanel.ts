@@ -13,7 +13,7 @@ import itemsSheetUrl from '../../assets/sprites/items/items_16@2x.png';
 import { BASE_CARRY, slotLabelKey, type Gear, type MoveResult } from '../../core/gear';
 import type { Inventory } from '../../core/inventory';
 import type { ItemDef } from '../../core/types';
-import { HEROINE } from '../art/heroineSprites';
+import { HEROINE, heroineTexture, NOPACK } from '../art/heroineSprites';
 import { UI_FONT } from './pixelUi';
 
 const FONT = 'monospace';
@@ -63,7 +63,7 @@ const FIGURE_SCALE = 2;
 /**
  * The body area, after Minecraft and Diablo: her figure in a dark frame in the middle, head / torso / legs in a
  * column beside it (each at the height of what it dresses), the two hands in tall slots on the outer sides
- * (right hand on the left, as she faces us in Diablo), small trinket slots above them, the backpack under her feet.
+ * (right hand on the left, as she faces us in Diablo), small trinket slots above them, the backpack and the bag under her feet.
  */
 const BODY_W = 264;
 const BODY_H = 206;
@@ -77,9 +77,10 @@ const BODY_SLOTS: { x: number; y: number; w: number; h: number }[] = [
   { x: 74, y: 130, w: SLOT, h: SLOT }, // legs
   { x: 22, y: SMALL / 2, w: SMALL, h: SMALL }, // trinket (small), level with the head slot's top
   { x: 242, y: SMALL / 2, w: SMALL, h: SMALL }, // trinket (small)
-  { x: FIG.x + FIG.w / 2, y: 184, w: SLOT, h: SLOT }, // backpack: under her feet
+  { x: FIG.x + FIG.w / 2 - (SLOT + GAP) / 2, y: 184, w: SLOT, h: SLOT }, // backpack: under her feet
   { x: 22, y: 76 - SLOT / 2 + HAND_H / 2, w: SLOT, h: HAND_H }, // right hand (tall, like a weapon slot in Diablo)
   { x: 242, y: 76 - SLOT / 2 + HAND_H / 2, w: SLOT, h: HAND_H }, // left hand
+  { x: FIG.x + FIG.w / 2 + (SLOT + GAP) / 2, y: 184, w: SLOT, h: SLOT }, // bag: beside the backpack
 ];
 const C = {
   shade: 0x0b0d12,
@@ -159,6 +160,8 @@ export class InventoryPanel {
   private ghost?: Phaser.GameObjects.Image;
   private frame!: Phaser.GameObjects.Rectangle;
   private name!: Phaser.GameObjects.Text;
+  /** A gold plate under the name of a story thing ("Сюжетная вещь"). */
+  private questTag!: Phaser.GameObjects.Text;
   private desc!: Phaser.GameObjects.Text;
   private statRule!: Phaser.GameObjects.Graphics;
   private statLines: Phaser.GameObjects.Text[] = [];
@@ -167,6 +170,8 @@ export class InventoryPanel {
   private closed = false;
   /** The carry size the window was laid out for: a backpack put on / taken off lays it out again. */
   private builtFor = 0;
+  /** And the backpack on her figure. */
+  private builtPack?: string;
 
   constructor(scene: Phaser.Scene, private readonly opts: InventoryPanelOptions) {
     this.scene = scene;
@@ -201,6 +206,7 @@ export class InventoryPanel {
     const crate = this.opts.crate;
     const carry = this.gear.carry;
     this.builtFor = carry.size;
+    this.builtPack = this.gear.backpack;
     const noPack = !this.gear.backpack;
     const crateCols = 3;
     const gridW = (cols: number) => cols * SLOT + (cols - 1) * GAP;
@@ -266,6 +272,11 @@ export class InventoryPanel {
     const infoX = crate ? x0 : x0 + BODY_W + 20;
     const infoWidth = crate ? contentW : infoW;
     this.name = this.add(scene.add.text(infoX, oy + infoY, '', { fontFamily: FONT, fontSize: '19px', color: C.text, wordWrap: { width: infoWidth } }));
+    this.questTag = this.add(
+      scene.add
+        .text(infoX, oy + infoY + 28, t('item.kind.quest'), { fontFamily: UI_FONT, fontSize: '10px', color: '#24161a', backgroundColor: '#f6c66b', padding: { x: 6, y: 4 } })
+        .setVisible(false),
+    );
     this.desc = this.add(
       scene.add.text(infoX, oy + infoY + 28, '', { fontFamily: FONT, fontSize: '14px', color: C.dim, wordWrap: { width: infoWidth }, lineSpacing: 4 }),
     );
@@ -309,7 +320,7 @@ export class InventoryPanel {
     g.fillStyle(0x0b0d12, 0.75).fillRect(x + FIG.x, y + FIG.y, FIG.w, FIG.h);
     g.lineStyle(2, C.slotEdge, 1).strokeRect(x + FIG.x, y + FIG.y, FIG.w, FIG.h);
     g.fillStyle(0x36201f, 1).fillRect(x + FIG.x + 2, y + FIG.y + FIG.h - 10, FIG.w - 4, 8);
-    const fig = this.add(scene.add.image(x + FIG.x + FIG.w / 2, y + FIG.y + FIG.h - 10, HEROINE.texture, 0).setOrigin(0.5, 1));
+    const fig = this.add(scene.add.image(x + FIG.x + FIG.w / 2, y + FIG.y + FIG.h - 10, heroineTexture(this.gear.backpack ? '' : NOPACK), 0).setOrigin(0.5, 1));
     fig.setScale(HEROINE.scale * FIGURE_SCALE);
     const grid = this.addGrid('worn', this.gear.worn, x, y, t('inv.body'), (i) => {
       const b = BODY_SLOTS[i];
@@ -583,7 +594,7 @@ export class InventoryPanel {
   /** After a change: lay the window out again if the backpack changed the carry slots, else just redraw. */
   private after(): void {
     if (this.closed) return;
-    if (this.gear.carry.size !== this.builtFor) {
+    if (this.gear.carry.size !== this.builtFor || this.gear.backpack !== this.builtPack) {
       for (const o of this.objects) o.destroy();
       this.objects = [];
       this.grids = [];
@@ -625,10 +636,15 @@ export class InventoryPanel {
     if (s) {
       const def = itemDef(s.itemId);
       this.name.setText(def.name + (s.count > 1 ? `  ×${s.count}` : '')).setColor(def.rarity === 'rare' ? hex(RARE) : C.text);
-      const kinds = [def.quest ? t('item.kind.quest') : '', def.equip ? t('item.kind.gear') : '', def.rarity === 'rare' ? t('item.rare') : ''].filter(Boolean);
+      const kinds = [def.equip ? t('item.kind.gear') : '', def.rarity === 'rare' ? t('item.rare') : ''].filter(Boolean);
+      // a story thing gets its plate under the name; the description moves down under it
+      this.questTag.setVisible(!!def.quest).setY(this.name.y + this.name.height + 6);
+      this.desc.setY(this.name.y + this.name.height + 6 + (def.quest ? this.questTag.height + 8 : 3));
       this.desc.setText((kinds.length ? kinds.join(' · ') + '\n' : '') + (def.desc ?? ''));
       this.showStats(itemStats(def));
     } else {
+      this.questTag.setVisible(false);
+      this.desc.setY(this.name.y + 28);
       this.name.setText(cell.grid.kind === 'worn' ? capital(t(slotLabelKey(cell.index))) : '');
       this.desc.setText(this.isSearch ? '' : t(cell.grid.kind === 'worn' ? 'inv.emptyWorn' : 'inv.emptySlot'));
       this.showStats([]);

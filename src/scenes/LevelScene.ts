@@ -38,7 +38,7 @@ import { DogActor, preloadDog } from './DogActor';
 import { ChimneySmoke, Fire, preloadFire } from './art/fire';
 import { HealthHud, HEARTS_TEXTURE } from './ui/HealthHud';
 import { createSparkleTextures, parseGlint, Sparkle } from './art/sparkle';
-import { createHeroineAnims, HEROINE, playHeroine, playHeroineScene, preloadHeroine, showMantle } from './art/heroineSprites';
+import { createHeroineAnims, HEROINE, NOPACK, playHeroine, playHeroineScene, preloadHeroine, setHeroineLook, showMantle } from './art/heroineSprites';
 import { TouchControls } from './ui/TouchControls';
 import { InventoryPanel, preloadItemIcons } from './ui/InventoryPanel';
 import { BackpackHud } from './ui/BackpackHud';
@@ -290,6 +290,7 @@ export class LevelScene extends Phaser.Scene {
     this.addUsables(level.objects);
     createHeroineAnims(this);
     this.sprite = this.add.sprite(0, 0, HEROINE.texture, 0).setOrigin(0.5, 1).setDepth(DEPTH.hero).setScale(HEROINE.scale);
+    setHeroineLook(this.sprite, this.loot.gear.backpack ? '' : NOPACK);
     this.lighting.lit(this.sprite);
     this.syncSprite();
     this.addAsh();
@@ -330,7 +331,7 @@ export class LevelScene extends Phaser.Scene {
         if (!data) return;
         this.loot.load(data);
         this.syncCrates();
-        this.hud.refresh();
+        this.refreshGear();
       },
     });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, offLoot);
@@ -606,6 +607,12 @@ export class LevelScene extends Phaser.Scene {
     });
   }
 
+  /** Her things changed: the counter in the corner, and the backpack on her back appears or goes. */
+  private refreshGear(): void {
+    this.hud.refresh();
+    setHeroineLook(this.sprite, this.loot.gear.backpack ? '' : NOPACK);
+  }
+
   /** Takes the thing: it flies up to her and its icon appears in the corner of the screen. */
   private pickUp(u: Usable): void {
     const item = u.obj.props.item ?? u.obj.name;
@@ -753,10 +760,10 @@ export class LevelScene extends Phaser.Scene {
         this.hud.toast(item, count);
         services.analytics.track('item_take', { item, count });
       },
-      onChange: () => this.hud.refresh(),
+      onChange: () => this.refreshGear(),
       onClose: () => {
         this.inventory = undefined;
-        this.hud.refresh();
+        this.refreshGear();
         this.saver.save(true);
         // back to play on the next frame, so the closing key does not also act in the world
         this.time.delayedCall(0, () => (this.mode = 'play'));
@@ -824,7 +831,7 @@ export class LevelScene extends Phaser.Scene {
       return;
     }
     this.loot.bag.remove(fuel, 1);
-    this.hud.refresh();
+    this.refreshGear();
     this.lightHearth(u, false);
     this.say(t(`${key}.lit`), u.obj, 'item');
     services.analytics.track('hearth_lit', { hearth: u.obj.name });
@@ -962,7 +969,7 @@ export class LevelScene extends Phaser.Scene {
       return;
     }
     this.loot.bag.remove(pick.id, 1);
-    this.hud.refresh();
+    this.refreshGear();
     this.health.heal(pick.heal!);
     this.healthHud.set(this.health.hp);
     this.say(t('hp.healed'), here, 'item');
@@ -1044,7 +1051,7 @@ export class LevelScene extends Phaser.Scene {
       return;
     }
     this.loot.bag.remove(key, 1);
-    this.hud.refresh();
+    this.refreshGear();
     this.hatchOpen = true;
     u.sparkle?.destroy();
     u.sparkle = undefined;
@@ -1498,7 +1505,7 @@ export class LevelScene extends Phaser.Scene {
       u.sparkle = undefined;
     }
     this.syncCrates();
-    this.hud.refresh();
+    this.refreshGear();
     this.house?.rooms.markVisited(w.rooms);
     const spot = w.hero;
     // a save from before the yard was laid out may put her inside what is now ground: then she starts at the porch

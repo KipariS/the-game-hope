@@ -1,5 +1,5 @@
-/** Where on her body a thing is worn. She has two `trinket` and two `hand` places (see EQUIP_SLOTS in core/gear.ts). */
-export type EquipSlot = 'head' | 'torso' | 'legs' | 'trinket' | 'backpack' | 'hand';
+/** Where on her body a thing is worn. She has two `trinket` and two `hand` places, and a `bag` (a shoulder bag) beside the backpack (see EQUIP_SLOTS in core/gear.ts). */
+export type EquipSlot = 'head' | 'torso' | 'legs' | 'trinket' | 'backpack' | 'hand' | 'bag';
 
 /** How rare a thing is. Rare finds get a golden name and frame, like the good drops in Diablo. */
 export type ItemRarity = 'common' | 'rare';
