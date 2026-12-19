@@ -3,8 +3,8 @@ import { Inventory, moveStack } from './inventory';
 import type { ItemDef } from './types';
 
 const defs: ItemDef[] = [
-  { id: 'pipe', name: 'Pipe', category: 'scrap', maxStack: 10 },
-  { id: 'medkit', name: 'Medkit', category: 'valuable', maxStack: 3 },
+  { id: 'pipe', name: 'Pipe', maxStack: 10 },
+  { id: 'medkit', name: 'Medkit', maxStack: 3 },
 ];
 
 describe('Inventory', () => {
@@ -40,8 +40,8 @@ describe('Inventory', () => {
 });
 
 describe('moveStack', () => {
-  const all: ItemDef[] = [...defs, { id: 'key', name: 'Key', category: 'quest', maxStack: 1 }];
-  const crate = () => new Inventory(all, 6, { accepts: (d) => d.category !== 'quest' });
+  const all: ItemDef[] = [...defs, { id: 'key', name: 'Key', quest: true, maxStack: 1 }];
+  const crate = () => new Inventory(all, 6, { accepts: (d) => !d.quest });
 
   it('takes a whole stack from a crate into the backpack', () => {
     const box = crate();
@@ -97,6 +97,29 @@ describe('moveStack', () => {
     expect(back.count('pipe')).toBe(12);
     expect(back.count('medkit')).toBe(1);
     expect(back.usedSlots).toBe(3);
-    expect(back.totals()).toEqual({ scrap: 12, valuable: 1 });
+  });
+});
+
+describe('Inventory.resize', () => {
+  const all: ItemDef[] = [
+    { id: 'a', name: 'A', maxStack: 5 },
+    { id: 'b', name: 'B', maxStack: 1 },
+  ];
+  it('grows with empty slots and shrinks by moving things into free slots, merging stacks first', () => {
+    const inv = new Inventory(all, 4);
+    inv.slots[0] = { itemId: 'a', count: 2 };
+    inv.slots[3] = { itemId: 'a', count: 2 };
+    expect(inv.resize(6)).toBe(true);
+    expect(inv.size).toBe(6);
+    inv.slots[5] = { itemId: 'b', count: 1 };
+    expect(inv.resize(2)).toBe(true);
+    expect(inv.toJSON().slots).toEqual([{ itemId: 'a', count: 4 }, { itemId: 'b', count: 1 }]);
+  });
+  it('refuses to shrink when things would not fit, and changes nothing', () => {
+    const inv = new Inventory(all, 3);
+    for (let i = 0; i < 3; i++) inv.slots[i] = { itemId: 'b', count: 1 };
+    expect(inv.resize(2)).toBe(false);
+    expect(inv.size).toBe(3);
+    expect(inv.usedSlots).toBe(3);
   });
 });

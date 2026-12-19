@@ -22691,6 +22691,45 @@
        "value": "outside"
       }
      ]
+    },
+    {
+     "id": 45,
+     "name": "backpack_kids",
+     "type": "pickup",
+     "x": 2046,
+     "y": 512,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true,
+     "properties": [
+      {
+       "name": "item",
+       "type": "string",
+       "value": "backpack_kids"
+      },
+      {
+       "name": "look",
+       "type": "string",
+       "value": "backpack_kids"
+      },
+      {
+       "name": "text",
+       "type": "string",
+       "value": "pickup.backpack_kids"
+      },
+      {
+       "name": "side",
+       "type": "string",
+       "value": "inside"
+      },
+      {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:4,-13"
+      }
+     ]
     }
    ]
   }

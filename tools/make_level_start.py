@@ -300,6 +300,11 @@ for name, xy, text, glint in INSPECT:
     objects.append(point(len(objects) + 1, name, 'inspect', xy, props))
 for name, xy, text, glint in YARD_INSPECT:
     objects.append(point(len(objects) + 1, name, 'inspect', xy, [('text', text), ('glint', glint), ('side', 'outside')]))
+# Nora's school backpack on the kids' room floor, by the curtain: the first backpack, +6 carry slots (worn at once)
+KIDS_PACK = (HX * T + 222, FLOOR2)
+objects.append(point(len(objects) + 1, 'backpack_kids', 'pickup', KIDS_PACK,
+                     [('item', 'backpack_kids'), ('look', 'backpack_kids'), ('text', 'pickup.backpack_kids'), ('side', 'inside'),
+                      ('glint', 'wall:4,-13')]))
 
 tiled = {
     'type': 'map', 'version': '1.10', 'tiledversion': '1.11.0', 'orientation': 'orthogonal',

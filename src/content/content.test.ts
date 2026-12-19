@@ -10,10 +10,10 @@ describe('content', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('uses only known categories and positive stacks', () => {
+  it('has positive stacks, and backpacks that are worn on the back', () => {
     for (const item of items) {
-      expect(['scrap', 'parts', 'valuable', 'quest']).toContain(item.category);
       expect(item.maxStack).toBeGreaterThan(0);
+      if (item.bagSlots) expect(item.equip, item.id).toBe('backpack');
     }
   });
 
@@ -23,7 +23,7 @@ describe('content', () => {
       const entries = [...(table.always ?? []), ...(table.pool ?? [])];
       expect(entries.length, name).toBeGreaterThan(0);
       for (const e of entries) expect(ids, `${name}: ${e.item}`).toContain(e.item);
-      for (const e of entries) expect(items.find((i) => i.id === e.item)!.category, `${name}: ${e.item}`).not.toBe('quest');
+      for (const e of entries) expect(items.find((i) => i.id === e.item)!.quest, `${name}: ${e.item}`).toBeFalsy();
     }
   });
 
@@ -52,6 +52,18 @@ describe('content', () => {
     // the shovel that cleans the stove lies somewhere in the level
     const pickups = level.objects.filter((o) => o.type === 'pickup').map((o) => o.props.item);
     expect(pickups).toContain('shovel');
+  });
+
+  it('puts the first backpack in the kids room', () => {
+    const level = parseTiledLevel(startLevel as TiledMap);
+    const kids = level.objects.find((o) => o.type === 'room' && o.name === 'kids')!;
+    const pack = level.objects.find((o) => o.type === 'pickup' && o.props.item === 'backpack_kids')!;
+    expect(pack.x).toBeGreaterThan(kids.x);
+    expect(pack.x).toBeLessThan(kids.x + kids.width);
+    expect(pack.y).toBe(kids.y + kids.height);
+    const def = items.find((i) => i.id === 'backpack_kids')!;
+    expect(def.equip).toBe('backpack');
+    expect(def.bagSlots).toBe(6);
   });
 
   it('heals only with things that say how much', () => {

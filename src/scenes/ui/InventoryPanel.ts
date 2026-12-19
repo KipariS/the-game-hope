@@ -1,13 +1,20 @@
-// The backpack window, and the search window (a crate on the left, the backpack on the right).
-// Mouse: click a thing in the crate = take it, in the backpack = put it into the crate; drag = put it exactly there.
-// Keys: arrows / WASD move the frame, Space or Enter = the same as a click, E = take everything, Esc / Tab / I = close.
+// The things window, and the search window (a crate on the left, her things on the right).
+//
+// Things window: her body on the left (head, torso, legs, two trinkets, backpack around her figure), her carry
+// slots in the middle (6 of her own, +6 while she wears a backpack), the description on the right.
+// Mouse: click a thing = pick it up, click a slot = put it there; drag = put it exactly there. E = put on / take off.
+// Search window: click a thing in the crate = take it, in her slots = put it into the crate; E = take everything.
+// Keys: arrows / WASD move the frame, Space or Enter = the same as a click, Esc / Tab / I = close.
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, RENDER_SCALE } from '../../config';
 import { itemDef, t } from '../../content';
 import iconsJson from '../../content/item-icons.json';
 import itemsSheetUrl from '../../assets/sprites/items/items_16@2x.png';
-import { moveStack, type Inventory } from '../../core/inventory';
-import type { ItemCategory } from '../../core/types';
+import { BASE_CARRY, slotLabelKey, type Gear, type MoveResult } from '../../core/gear';
+import type { Inventory } from '../../core/inventory';
+import type { ItemDef } from '../../core/types';
+import { HEROINE, heroineTexture, NOPACK } from '../art/heroineSprites';
+import { UI_FONT } from './pixelUi';
 
 const FONT = 'monospace';
 export const ITEMS_TEXTURE = 'items16';
@@ -24,39 +31,78 @@ export function iconFrame(itemId: string): number {
   return icons[itemId] ?? icons['scrap_pipe'] ?? 0;
 }
 
-/** Colours by category (a strip at the bottom of a slot and the label in the description). */
-export const CATEGORY_COLOR: Record<ItemCategory, number> = {
-  scrap: 0x93776a,
-  parts: 0x62978a,
-  valuable: 0xd0603e,
-  quest: 0xf6c66b,
-};
+/** A strip at the bottom of a slot: story things gold, gear blue, everything else none. */
+function stripColor(def: ItemDef): number | undefined {
+  return def.quest ? 0xf6c66b : def.equip ? 0x7f8ea3 : undefined;
+}
+
+/** What a thing gives or takes, as separate lines under its description: [text, good?]. */
+export function itemStats(def: ItemDef): [string, boolean][] {
+  const out: [string, boolean][] = [];
+  const sign = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+  if (def.bagSlots) out.push([withN(t('stat.bagSlots'), sign(def.bagSlots)), def.bagSlots > 0]);
+  if (def.heal) out.push([withN(t('stat.heal'), sign(def.heal)), def.heal > 0]);
+  return out;
+}
+
+const withN = (line: string, n: string) => line.split('{n}').join(n);
 const RARE = 0xf6c66b;
 const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
 
-const SLOT = 84;
-const GAP = 8;
-const ICON_SCALE = 4 / ICON_DENSITY;
+/** A slot, in view units: a 32-unit icon (2 screen pixels per texel) with a thin margin. */
+const SLOT = 44;
+/** Trinkets are small things: their slots are smaller. */
+const SMALL = 36;
+const GAP = 6;
+const ICON_SCALE = 2 / ICON_DENSITY;
 const DEPTH = 40;
+/** Her carry slots: one row of her own, one row for the backpack. */
+const CARRY_COLS = BASE_CARRY;
+/** Her figure in the things window: twice her size in the world (whole screen pixels per texel). */
+const FIGURE_SCALE = 2;
+/**
+ * The body area, after Minecraft and Diablo: her figure in a dark frame in the middle, head / torso / legs in a
+ * column beside it (each at the height of what it dresses), the two hands in tall slots on the outer sides
+ * (right hand on the left, as she faces us in Diablo), small trinket slots above them, the backpack and the bag under her feet.
+ */
+const BODY_W = 264;
+const BODY_H = 206;
+const FIG = { x: 102, y: 0, w: 110, h: 152 };
+/** Hand slots reach from the top of the torso slot to the bottom of the legs slot. */
+const HAND_H = 130 + SLOT / 2 - (76 - SLOT / 2);
+/** Body slots (EQUIP_SLOTS order): centre from the top-left of the body area, width and height. */
+const BODY_SLOTS: { x: number; y: number; w: number; h: number }[] = [
+  { x: 74, y: 22, w: SLOT, h: SLOT }, // head: at the height of her head
+  { x: 74, y: 76, w: SLOT, h: SLOT }, // torso
+  { x: 74, y: 130, w: SLOT, h: SLOT }, // legs
+  { x: 22, y: SMALL / 2, w: SMALL, h: SMALL }, // trinket (small), level with the head slot's top
+  { x: 242, y: SMALL / 2, w: SMALL, h: SMALL }, // trinket (small)
+  { x: FIG.x + FIG.w / 2 - (SLOT + GAP) / 2, y: 184, w: SLOT, h: SLOT }, // backpack: under her feet
+  { x: 22, y: 76 - SLOT / 2 + HAND_H / 2, w: SLOT, h: HAND_H }, // right hand (tall, like a weapon slot in Diablo)
+  { x: 242, y: 76 - SLOT / 2 + HAND_H / 2, w: SLOT, h: HAND_H }, // left hand
+  { x: FIG.x + FIG.w / 2 + (SLOT + GAP) / 2, y: 184, w: SLOT, h: SLOT }, // bag: beside the backpack
+];
 const C = {
   shade: 0x0b0d12,
   panel: 0x2a1d1f,
   panelEdge: 0x6e5850,
   slot: 0x1b1215,
   slotEdge: 0x4f3f3a,
+  wornEdge: 0x5b6f8c,
   cursor: 0xffe2a0,
   text: '#e8d9b0',
   dim: '#a19a88',
   warn: '#ec8a4a',
+  good: '#9fca7a',
 };
 
+type GridKind = 'crate' | 'carry' | 'worn';
+
 interface Grid {
+  kind: GridKind;
   inv: Inventory;
-  cols: number;
-  x: number;
-  y: number;
-  title: Phaser.GameObjects.Text;
-  titleKey: string;
+  title?: Phaser.GameObjects.Text;
+  titleText: string;
   cells: Cell[];
 }
 
@@ -65,10 +111,14 @@ interface Cell {
   index: number;
   x: number;
   y: number;
+  w: number;
+  h: number;
   bg: Phaser.GameObjects.Rectangle;
   strip: Phaser.GameObjects.Rectangle;
   icon: Phaser.GameObjects.Image;
   count: Phaser.GameObjects.Text;
+  /** Body slots: what goes there ("голова"), shown while it is empty. */
+  label?: Phaser.GameObjects.Text;
 }
 
 export interface PanelKeys {
@@ -78,132 +128,233 @@ export interface PanelKeys {
   down: boolean;
   /** Space / Enter: the same as a click on the framed slot. */
   act: boolean;
-  /** E: take everything from the crate. */
+  /** E: take everything from the crate; in the things window: put on / take off the framed thing. */
   takeAll: boolean;
   /** Esc / Tab / I. */
   close: boolean;
 }
 
 export interface InventoryPanelOptions {
-  bag: Inventory;
-  /** With a crate: the search window. Without: just the backpack. */
+  gear: Gear;
+  /** With a crate: the search window. Without: her things and her body. */
   crate?: { inventory: Inventory; title: string };
   touch: boolean;
-  /** Something moved from the crate into the backpack (for the "+2 Доска" line). */
+  /** Something moved from the crate to her (for the "+2 Доска" card). */
   onTaken?: (itemId: string, count: number) => void;
   /** Anything changed (the HUD counter refreshes). */
   onChange?: () => void;
   onClose: () => void;
 }
 
+/** Her carry slots: rows of CARRY_COLS. */
+const carryAt = (i: number) => ({ x: (i % CARRY_COLS) * (SLOT + GAP), y: Math.floor(i / CARRY_COLS) * (SLOT + GAP), w: SLOT, h: SLOT });
+
 export class InventoryPanel {
   private readonly scene: Phaser.Scene;
-  private readonly objects: Phaser.GameObjects.GameObject[] = [];
-  private readonly grids: Grid[] = [];
-  private cursor: { grid: number; index: number } = { grid: 0, index: 0 };
-  /** Backpack only: a thing picked up with a click / Space, waiting to be put somewhere. */
-  private held?: Cell;
+  private objects: Phaser.GameObjects.GameObject[] = [];
+  private grids: Grid[] = [];
+  private cursor: { grid: GridKind; index: number } = { grid: 'carry', index: 0 };
+  /** Things window only: a thing picked up with a click / Space, waiting to be put somewhere. */
+  private held?: { grid: GridKind; index: number };
   private press?: { cell: Cell; x: number; y: number; dragging: boolean };
   private ghost?: Phaser.GameObjects.Image;
   private frame!: Phaser.GameObjects.Rectangle;
   private name!: Phaser.GameObjects.Text;
+  /** A gold plate under the name of a story thing ("Сюжетная вещь"). */
+  private questTag!: Phaser.GameObjects.Text;
   private desc!: Phaser.GameObjects.Text;
-  private totals?: Phaser.GameObjects.Text;
+  private statRule!: Phaser.GameObjects.Graphics;
+  private statLines: Phaser.GameObjects.Text[] = [];
+  private statWidth = 0;
   private flash?: Phaser.GameObjects.Text;
   private closed = false;
+  /** The carry size the window was laid out for: a backpack put on / taken off lays it out again. */
+  private builtFor = 0;
+  /** And the backpack on her figure. */
+  private builtPack?: string;
 
   constructor(scene: Phaser.Scene, private readonly opts: InventoryPanelOptions) {
     this.scene = scene;
-    const crate = opts.crate;
-    const bagCols = 4;
+    // start on the first thing in the crate (or on her first thing)
+    const first = (opts.crate?.inventory ?? opts.gear.carry).slots.findIndex((s) => s !== null);
+    this.cursor = { grid: opts.crate ? 'crate' : 'carry', index: Math.max(0, first) };
+    this.build();
+    scene.input.on('pointermove', this.onMove, this);
+    scene.input.on('pointerup', this.onUp, this);
+    // fade in
+    const shade = this.objects[0];
+    for (const o of this.objects) (o as unknown as Phaser.GameObjects.Components.AlphaSingle).setAlpha?.(0);
+    scene.tweens.add({ targets: this.objects.filter((o) => o !== this.ghost && o !== shade), alpha: 1, duration: 150 });
+    scene.tweens.add({ targets: shade, alpha: 0.6, duration: 150 });
+  }
+
+  private get gear(): Gear {
+    return this.opts.gear;
+  }
+
+  private get isSearch(): boolean {
+    return !!this.opts.crate;
+  }
+
+  /**
+   * Lays out the whole window (again, after the backpack changed the number of carry slots). A compact,
+   * nearly square window. Things window: her figure with the body slots top-left, the description top-right,
+   * her carry slots under them. Search window: the crate and her slots side by side, the description below.
+   */
+  private build(): void {
+    const scene = this.scene;
+    const crate = this.opts.crate;
+    const carry = this.gear.carry;
+    this.builtFor = carry.size;
+    this.builtPack = this.gear.backpack;
+    const noPack = !this.gear.backpack;
     const crateCols = 3;
     const gridW = (cols: number) => cols * SLOT + (cols - 1) * GAP;
-    const gridH = (inv: Inventory, cols: number) => Math.ceil(inv.size / cols) * (SLOT + GAP) - GAP;
-    const pad = 36;
-    const between = 72;
-    const infoW = crate ? 0 : 360;
-    const contentW = crate ? gridW(crateCols) + between + gridW(bagCols) : gridW(bagCols) + between + infoW;
-    const contentH = Math.max(gridH(opts.bag, bagCols), crate ? gridH(crate.inventory, crateCols) : 0);
+    const rowsOf = (n: number, cols: number) => Math.ceil(n / cols);
+    const gridH = (rows: number) => rows * (SLOT + GAP) - GAP;
+    const pad = 24;
+    const titleH = 28; // a grid's title sits above it
+    // with no backpack, the second row is drawn locked: so it is clear where the backpack's slots go
+    const carryRows = rowsOf(carry.size, CARRY_COLS) + (noPack ? 1 : 0);
+    const carryW = gridW(CARRY_COLS);
+    const carryH = gridH(carryRows);
+    const infoW = crate ? 0 : 230;
+    const topW = crate ? gridW(crateCols) + 44 + carryW : BODY_W + 20 + infoW;
+    const contentW = Math.max(topW, carryW);
     const w = contentW + pad * 2;
-    const gy0 = 44; // grid top, from the content top (room for the titles)
-    const infoH = crate ? 150 : 0; // the description sits under the grids in the search window
-    const helpH = opts.touch ? 0 : 34;
-    const h = pad + gy0 + contentH + infoH + 24 + helpH + 52 + pad;
-    const left = Math.round((GAME_WIDTH - w) / 2);
-    const top = Math.round((GAME_HEIGHT - h) / 2) + 20;
+    const helpText = this.opts.touch ? '' : t(crate ? 'inv.help.crate' : 'inv.help.bag');
+
+    // measure from the top down
+    const left = 0;
+    let y = pad + titleH;
+    const topY = y; // body area / crate + carry grids
+    y += crate ? Math.max(gridH(rowsOf(crate.inventory.size, crateCols)), carryH) : BODY_H;
+    y += 16;
+    const carryTitleY = y;
+    const carryY = crate ? topY : y + titleH;
+    if (!crate) y = carryY + carryH + 10;
+    const infoY = crate ? y : topY;
+    if (crate) y += 130; // the description (and what the thing gives) under the grids
+    const helpY = y + 6;
+    if (helpText) y += 22;
+    const btnY = y + 10;
+    const h = btnY + 34 + pad;
+
+    const ox = Math.round((GAME_WIDTH - w) / 2);
+    const oy = Math.round((GAME_HEIGHT - h) / 2) + 20;
     const shade = this.add(scene.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, C.shade, 0.6).setOrigin(0));
     shade.setInteractive(); // eats clicks so they do not reach the world
-    this.add(scene.add.rectangle(left, top, w, h, C.panel, 0.97).setOrigin(0).setStrokeStyle(4, C.panelEdge));
-    // a stitched seam along the edge: it is a canvas backpack
+    this.add(scene.add.rectangle(ox, oy, w, h, C.panel, 0.97).setOrigin(0).setStrokeStyle(3, C.panelEdge));
+    // a stitched seam along the edge: it is a canvas bag
     const seam = this.add(scene.add.graphics());
     seam.lineStyle(2, C.panelEdge, 0.7);
-    for (let x = left + 14; x < left + w - 14; x += 14) {
-      seam.lineBetween(x, top + 10, x + 7, top + 10);
-      seam.lineBetween(x, top + h - 10, x + 7, top + h - 10);
+    for (let x = ox + 10; x < ox + w - 10; x += 10) {
+      seam.lineBetween(x, oy + 7, x + 5, oy + 7);
+      seam.lineBetween(x, oy + h - 7, x + 5, oy + h - 7);
     }
 
-    const gy = top + pad + gy0;
-    let x = left + pad;
+    const x0 = ox + left + pad;
+    let carryX = x0;
     if (crate) {
-      this.addGrid(crate.inventory, crateCols, x, gy, crate.title);
-      x += gridW(crateCols) + between;
-      // an arrow between the two: things go from the crate into the backpack
-      this.add(scene.add.text(x - between / 2, gy + gridH(crate.inventory, crateCols) / 2, '→', { fontFamily: FONT, fontSize: '40px', color: C.dim }).setOrigin(0.5));
+      this.addGrid('crate', crate.inventory, x0, oy + topY, crate.title, (i) => ({ x: (i % crateCols) * (SLOT + GAP), y: Math.floor(i / crateCols) * (SLOT + GAP), w: SLOT, h: SLOT }));
+      carryX = x0 + gridW(crateCols) + 44;
+      // an arrow between the two: things go from the crate to her
+      this.add(scene.add.text(carryX - 22, oy + topY + SLOT / 2, '→', { fontFamily: FONT, fontSize: '26px', color: C.dim }).setOrigin(0.5));
+      this.addGrid('carry', carry, carryX, oy + carryY, t('inv.bag'), carryAt);
+    } else {
+      this.addBody(x0, oy + topY);
+      this.addGrid('carry', carry, carryX, oy + carryY, t('inv.bag'), carryAt);
+      this.grid('carry')!.title!.setY(oy + carryTitleY + titleH - 8);
     }
-    this.addGrid(opts.bag, bagCols, x, gy, 'inv.bag');
+    if (noPack) this.addLockedRow(carryX, oy + carryY + rowsOf(carry.size, CARRY_COLS) * (SLOT + GAP));
 
-    // description: under the grids in the search window, on the right in the backpack window
-    const infoX = crate ? left + pad : x + gridW(bagCols) + between;
-    const infoY = crate ? gy + contentH + 24 : gy;
+    // description: on the right of her figure, or under the grids in the search window
+    const infoX = crate ? x0 : x0 + BODY_W + 20;
     const infoWidth = crate ? contentW : infoW;
-    this.name = this.add(scene.add.text(infoX, infoY, '', { fontFamily: FONT, fontSize: '26px', color: C.text }));
-    this.desc = this.add(
-      scene.add.text(infoX, infoY + 38, '', { fontFamily: FONT, fontSize: '20px', color: C.dim, wordWrap: { width: infoWidth }, lineSpacing: 6 }),
+    this.name = this.add(scene.add.text(infoX, oy + infoY, '', { fontFamily: FONT, fontSize: '19px', color: C.text, wordWrap: { width: infoWidth } }));
+    this.questTag = this.add(
+      scene.add
+        .text(infoX, oy + infoY + 28, t('item.kind.quest'), { fontFamily: UI_FONT, fontSize: '10px', color: '#24161a', backgroundColor: '#f6c66b', padding: { x: 6, y: 4 } })
+        .setVisible(false),
     );
-    if (!crate) {
-      this.totals = this.add(scene.add.text(infoX, gy + contentH, '', { fontFamily: FONT, fontSize: '20px', color: C.text, lineSpacing: 8 }).setOrigin(0, 1));
+    this.desc = this.add(
+      scene.add.text(infoX, oy + infoY + 28, '', { fontFamily: FONT, fontSize: '14px', color: C.dim, wordWrap: { width: infoWidth }, lineSpacing: 4 }),
+    );
+    // what the thing gives or takes: under a divider, in the pixel font, green / orange
+    this.statRule = this.add(scene.add.graphics());
+    this.statLines = [0, 1, 2].map(() => this.add(scene.add.text(infoX, 0, '', { fontFamily: UI_FONT, fontSize: '11px', color: C.good })));
+    this.statWidth = infoWidth;
+    if (helpText) {
+      this.add(scene.add.text(x0, oy + helpY, helpText, { fontFamily: FONT, fontSize: '12px', color: C.dim, wordWrap: { width: contentW }, lineSpacing: 4 }));
     }
 
-    // buttons / key hints at the bottom
-    const hintY = top + h - pad + 8;
+    // buttons at the bottom right
     const buttons: [string, () => void][] = [];
-    if (crate) buttons.push([opts.touch ? 'inv.takeAll.touch' : 'inv.takeAll', () => this.takeAll()]);
-    buttons.push([opts.touch ? 'inv.close.touch' : 'inv.close', () => this.close()]);
-    let bx = left + w - pad;
+    if (crate) buttons.push([this.opts.touch ? 'inv.takeAll.touch' : 'inv.takeAll', () => this.takeAll()]);
+    else buttons.push([this.opts.touch ? 'inv.wear.touch' : 'inv.wear', () => this.wear()]);
+    buttons.push([this.opts.touch ? 'inv.close.touch' : 'inv.close', () => this.close()]);
+    let bx = ox + w - pad;
     for (const [key, fn] of buttons.reverse()) {
       const b = this.add(
         scene.add
-          .text(bx, hintY, t(key), { fontFamily: FONT, fontSize: '22px', color: C.text, backgroundColor: '#3a2a2c', padding: { x: 14, y: 8 } })
+          .text(bx, oy + btnY + 34, t(key), { fontFamily: FONT, fontSize: '15px', color: C.text, backgroundColor: '#3a2a2c', padding: { x: 10, y: 7 } })
           .setOrigin(1, 1)
           .setInteractive({ useHandCursor: true }),
       );
       b.on('pointerdown', fn);
       b.on('pointerover', () => b.setBackgroundColor('#4f3f3a'));
       b.on('pointerout', () => b.setBackgroundColor('#3a2a2c'));
-      bx -= b.width + 16;
-    }
-    if (!opts.touch) {
-      this.add(
-        scene.add
-          .text(left + pad, hintY - 52 - 12, t(crate ? 'inv.help.crate' : 'inv.help.bag'), { fontFamily: FONT, fontSize: '17px', color: C.dim })
-          .setOrigin(0, 1),
-      );
+      bx -= b.width + 10;
     }
 
-    this.frame = this.add(scene.add.rectangle(0, 0, SLOT + 8, SLOT + 8).setStrokeStyle(4, C.cursor).setFillStyle());
+    this.frame = this.add(scene.add.rectangle(0, 0, SLOT + 6, SLOT + 6).setStrokeStyle(3, C.cursor).setFillStyle());
     this.ghost = this.add(scene.add.image(0, 0, ITEMS_TEXTURE, 0).setScale(ICON_SCALE).setVisible(false).setAlpha(0.9));
-
-    // start on the first thing in the crate (or in the backpack)
-    const first = this.grids[0].inv.slots.findIndex((s) => s !== null);
-    this.cursor = { grid: 0, index: Math.max(0, first) };
-
-    scene.input.on('pointermove', this.onMove, this);
-    scene.input.on('pointerup', this.onUp, this);
     this.refresh();
-    for (const o of this.objects) (o as unknown as Phaser.GameObjects.Components.AlphaSingle).setAlpha?.(0);
-    scene.tweens.add({ targets: this.objects.filter((o) => o !== this.ghost), alpha: 1, duration: 150 });
-    shade.setAlpha(0);
-    scene.tweens.add({ targets: shade, alpha: 0.6, duration: 150 });
+  }
+
+  /** Her figure with the body slots around it: each slot next to what it dresses (see BODY_SLOTS). */
+  private addBody(x: number, y: number): void {
+    const scene = this.scene;
+    // her figure in a dark frame, standing on a strip of floor (like the character box in Minecraft)
+    const g = this.add(scene.add.graphics());
+    g.fillStyle(0x0b0d12, 0.75).fillRect(x + FIG.x, y + FIG.y, FIG.w, FIG.h);
+    g.lineStyle(2, C.slotEdge, 1).strokeRect(x + FIG.x, y + FIG.y, FIG.w, FIG.h);
+    g.fillStyle(0x36201f, 1).fillRect(x + FIG.x + 2, y + FIG.y + FIG.h - 10, FIG.w - 4, 8);
+    const fig = this.add(scene.add.image(x + FIG.x + FIG.w / 2, y + FIG.y + FIG.h - 10, heroineTexture(this.gear.backpack ? '' : NOPACK), 0).setOrigin(0.5, 1));
+    fig.setScale(HEROINE.scale * FIGURE_SCALE);
+    const grid = this.addGrid('worn', this.gear.worn, x, y, t('inv.body'), (i) => {
+      const b = BODY_SLOTS[i];
+      return { x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h };
+    });
+    grid.cells.forEach((c, i) => {
+      const small = c.w < SLOT;
+      const label = small ? '◇' : t(slotLabelKey(i)).replace(' ', '\n');
+      c.label = this.add(
+        scene.add.text(c.x, c.y, label, { fontFamily: FONT, fontSize: small ? '14px' : '10px', color: '#6e5850', align: 'center' }).setOrigin(0.5),
+      );
+    });
+  }
+
+  /** The backpack's row while she has none: dim, dashed slots and what would open them. */
+  private addLockedRow(x: number, y: number): void {
+    const g = this.add(this.scene.add.graphics());
+    for (let i = 0; i < CARRY_COLS; i++) {
+      const cx = x + i * (SLOT + GAP);
+      g.fillStyle(C.slot, 0.35).fillRect(cx, y, SLOT, SLOT);
+      g.lineStyle(2, C.slotEdge, 0.6);
+      for (let d = 0; d < SLOT; d += 8) {
+        g.lineBetween(cx + d, y, cx + Math.min(d + 4, SLOT), y);
+        g.lineBetween(cx + d, y + SLOT, cx + Math.min(d + 4, SLOT), y + SLOT);
+        g.lineBetween(cx, y + d, cx, y + Math.min(d + 4, SLOT));
+        g.lineBetween(cx + SLOT, y + d, cx + SLOT, y + Math.min(d + 4, SLOT));
+      }
+    }
+    const wRow = CARRY_COLS * (SLOT + GAP) - GAP;
+    this.add(
+      this.scene.add
+        .text(x + wRow / 2, y + SLOT / 2, t('inv.needPack'), { fontFamily: FONT, fontSize: '14px', color: C.dim, backgroundColor: '#2a1d1fdd', padding: { x: 8, y: 4 } })
+        .setOrigin(0.5),
+    );
   }
 
   private add<T extends Phaser.GameObjects.GameObject>(obj: T): T {
@@ -214,34 +365,47 @@ export class InventoryPanel {
     return obj;
   }
 
-  private addGrid(inv: Inventory, cols: number, x: number, y: number, titleKey: string): void {
-    const title = this.add(this.scene.add.text(x, y - 14, '', { fontFamily: FONT, fontSize: '24px', color: C.text }).setOrigin(0, 1));
-    const grid: Grid = { inv, cols, x, y, title, titleKey, cells: [] };
+  /** A set of slots; `at` gives each slot's top-left (from x, y) and size. */
+  private addGrid(kind: GridKind, inv: Inventory, x: number, y: number, titleText: string, at: (i: number) => { x: number; y: number; w: number; h: number }): Grid {
+    const title = this.add(this.scene.add.text(x, y - 8, '', { fontFamily: FONT, fontSize: '17px', color: C.text }).setOrigin(0, 1));
+    const grid: Grid = { kind, inv, title, titleText, cells: [] };
     for (let i = 0; i < inv.size; i++) {
-      const cx = x + (i % cols) * (SLOT + GAP) + SLOT / 2;
-      const cy = y + Math.floor(i / cols) * (SLOT + GAP) + SLOT / 2;
-      const bg = this.add(this.scene.add.rectangle(cx, cy, SLOT, SLOT, C.slot).setStrokeStyle(3, C.slotEdge).setInteractive());
-      const strip = this.add(this.scene.add.rectangle(cx, cy + SLOT / 2 - 5, SLOT - 10, 4, 0).setVisible(false));
-      const icon = this.add(this.scene.add.image(cx, cy - 2, ITEMS_TEXTURE, 0).setScale(ICON_SCALE).setVisible(false));
+      const a = at(i);
+      const { w, h } = a;
+      const cx = x + a.x + w / 2;
+      const cy = y + a.y + h / 2;
+      const bg = this.add(this.scene.add.rectangle(cx, cy, w, h, C.slot).setStrokeStyle(2, C.slotEdge).setInteractive());
+      const strip = this.add(this.scene.add.rectangle(cx, cy + h / 2 - 3, w - 6, 2, 0).setVisible(false));
+      // an icon is 32 units at 2 screen pixels per texel: it fills a small slot almost edge to edge
+      const icon = this.add(this.scene.add.image(cx, cy - 1, ITEMS_TEXTURE, 0).setScale(ICON_SCALE).setVisible(false));
       const count = this.add(
         this.scene.add
-          .text(cx + SLOT / 2 - 6, cy + SLOT / 2 - 8, '', { fontFamily: FONT, fontSize: '20px', color: C.text, stroke: '#0b0d12', strokeThickness: 5 })
+          .text(cx + w / 2 - 3, cy + h / 2 - 3, '', { fontFamily: FONT, fontSize: '13px', color: C.text, stroke: '#0b0d12', strokeThickness: 4 })
           .setOrigin(1, 1),
       );
-      const cell: Cell = { grid, index: i, x: cx, y: cy, bg, strip, icon, count };
+      const cell: Cell = { grid, index: i, x: cx, y: cy, w, h, bg, strip, icon, count };
       bg.on('pointerover', () => {
         if (this.press?.dragging) return;
-        this.cursor = { grid: this.grids.indexOf(grid), index: i };
+        this.cursor = { grid: kind, index: i };
         this.refresh();
       });
       bg.on('pointerdown', (p: Phaser.Input.Pointer) => {
-        this.cursor = { grid: this.grids.indexOf(grid), index: i };
+        this.cursor = { grid: kind, index: i };
         this.press = { cell, x: p.x / RENDER_SCALE, y: p.y / RENDER_SCALE, dragging: false };
         this.refresh();
       });
       grid.cells.push(cell);
     }
     this.grids.push(grid);
+    return grid;
+  }
+
+  private grid(kind: GridKind): Grid | undefined {
+    return this.grids.find((g) => g.kind === kind);
+  }
+
+  private cell(at: { grid: GridKind; index: number }): Cell | undefined {
+    return this.grid(at.grid)?.cells[at.index];
   }
 
   private onMove(p: Phaser.Input.Pointer): void {
@@ -262,7 +426,7 @@ export class InventoryPanel {
   private onUp(p: Phaser.Input.Pointer): void {
     const press = this.press;
     this.press = undefined;
-    if (!press) return;
+    if (!press || this.closed) return;
     if (!press.dragging) {
       this.act(press.cell);
       return;
@@ -271,78 +435,113 @@ export class InventoryPanel {
     press.cell.icon.setAlpha(1);
     const target = this.cellAt(p.x / RENDER_SCALE, p.y / RENDER_SCALE);
     if (target) {
+      this.cursor = { grid: target.grid.kind, index: target.index };
       this.transfer(press.cell, target);
-      this.cursor = { grid: this.grids.indexOf(target.grid), index: target.index };
     }
-    this.refresh();
+    this.after();
   }
 
   private cellAt(x: number, y: number): Cell | undefined {
-    for (const g of this.grids) for (const c of g.cells) if (Math.abs(x - c.x) <= SLOT / 2 + GAP / 2 && Math.abs(y - c.y) <= SLOT / 2 + GAP / 2) return c;
+    for (const g of this.grids) for (const c of g.cells) if (Math.abs(x - c.x) <= c.w / 2 + GAP / 2 && Math.abs(y - c.y) <= c.h / 2 + GAP / 2) return c;
     return undefined;
   }
 
-  private get isSearch(): boolean {
-    return this.grids.length > 1;
-  }
-
-  /** A click or Space on a slot. Search window: send the stack to the other side. Backpack: pick up / put down. */
+  /** A click or Space on a slot. Search window: send the stack to the other side. Things window: pick up / put down. */
   private act(cell: Cell): void {
     const slot = cell.grid.inv.slots[cell.index];
     if (this.isSearch) {
-      if (!slot) return;
-      const other = this.grids.find((g) => g !== cell.grid)!;
-      if (!other.inv.canHold(slot.itemId)) return this.say(t('inv.keepIt'));
-      const moved = this.move(cell.grid.inv, cell.index, other.inv);
-      if (moved === 0) this.say(t(other.inv === this.opts.bag ? 'inv.full' : 'inv.crateFull'));
+      if (slot && cell.grid.kind === 'crate') this.take(cell.index);
+      else if (slot) this.move(cell.grid.inv, cell.index, this.opts.crate!.inventory);
     } else if (this.held) {
-      const from = this.held;
+      const from = this.cell(this.held);
       this.held = undefined;
-      if (from !== cell) this.transfer(from, cell);
+      if (from && from !== cell) this.transfer(from, cell);
     } else if (slot) {
-      this.held = cell;
+      this.held = { grid: cell.grid.kind, index: cell.index };
     }
-    this.refresh();
+    this.after();
   }
 
   /** Drag-and-drop or a held thing put onto a slot. */
   private transfer(from: Cell, to: Cell): void {
-    const slot = from.grid.inv.slots[from.index];
-    if (!slot) return;
-    if (!to.grid.inv.canHold(slot.itemId)) return this.say(t('inv.keepIt'));
-    const moved = this.move(from.grid.inv, from.index, to.grid.inv, to.index);
-    if (moved === 0 && from !== to && to.grid.inv.slots[to.index]) {
-      const back = to.grid.inv.slots[to.index]!;
-      if (!from.grid.inv.canHold(back.itemId)) this.say(t('inv.keepIt'));
+    const r = this.move(from.grid.inv, from.index, to.grid.inv, to.index);
+    // taken off and dropped onto a thing that cannot be worn there: it goes to a free slot instead
+    if (r.moved === 0 && !r.refused && from.grid.kind === 'worn' && to.grid.kind !== 'worn') this.move(from.grid.inv, from.index, to.grid.inv);
+    else if (r.moved === 0 && !r.refused && from !== to && to.grid.inv.slots[to.index]) {
+      // a swap that the other thing cannot make (a key into a crate, a pipe onto her head)
+      this.say(t(from.grid.kind === 'worn' ? 'inv.notHere' : to.grid.kind === 'crate' || from.grid.kind === 'crate' ? 'inv.keepIt' : 'inv.notHere'));
     }
   }
 
-  /** moveStack + notifications. */
-  private move(from: Inventory, fromIndex: number, to: Inventory, toIndex?: number): number {
+  /** E in the things window: put on the framed thing, or take it off. */
+  private wear(): void {
+    if (this.isSearch) return;
+    const c = this.cursor;
+    const g = this.grid(c.grid);
+    const s = g?.inv.slots[c.index];
+    if (!g || !s) return;
+    this.held = undefined;
+    if (g.kind === 'carry' && !itemDef(s.itemId).equip) {
+      this.say(t('inv.cantWear'));
+      return;
+    }
+    const before = g.kind === 'worn' ? undefined : s.itemId;
+    const r = this.report(this.gear.toggle(g.inv, c.index), g.inv, this.gear.worn);
+    if (r.moved > 0 && before) {
+      // the frame follows the thing onto her body
+      const i = this.gear.worn.slots.findIndex((w) => w?.itemId === before);
+      if (i >= 0) this.cursor = { grid: 'worn', index: i };
+    }
+    this.after();
+  }
+
+  /** From the crate to her: a backpack goes on her back if she has none, the rest into her slots. */
+  private take(index: number): MoveResult {
+    const crate = this.opts.crate!.inventory;
+    const before = crate.slots[index] ? { ...crate.slots[index]! } : undefined;
+    const r = this.gear.take(crate, index);
+    if (r.moved > 0 && before) this.opts.onTaken?.(before.itemId, r.moved);
+    return this.report(r, crate, this.gear.carry);
+  }
+
+  /** Gear.move + cards + a line for a refusal. */
+  private move(from: Inventory, fromIndex: number, to: Inventory, toIndex?: number): MoveResult {
+    const crate = this.opts.crate?.inventory;
     const before = from.slots[fromIndex] ? { ...from.slots[fromIndex]! } : undefined;
     const backBefore = toIndex !== undefined && to.slots[toIndex] ? { ...to.slots[toIndex]! } : undefined;
-    const moved = moveStack(from, fromIndex, to, toIndex);
-    if (moved > 0 && before && from !== to) {
-      if (to === this.opts.bag) this.opts.onTaken?.(before.itemId, moved);
-      // a swap brought something from the crate back into the backpack as well
-      if (from === this.opts.bag && backBefore && from.slots[fromIndex]?.itemId === backBefore.itemId) this.opts.onTaken?.(backBefore.itemId, backBefore.count);
+    const r = this.gear.move(from, fromIndex, to, toIndex);
+    if (r.moved > 0 && before && crate) {
+      if (from === crate && to !== crate) this.opts.onTaken?.(before.itemId, r.moved);
+      // a swap brought something from the crate back to her as well
+      if (to === crate && from !== crate && backBefore && from.slots[fromIndex]?.itemId === backBefore.itemId) this.opts.onTaken?.(backBefore.itemId, backBefore.count);
     }
-    if (moved > 0) this.opts.onChange?.();
-    return moved;
+    return this.report(r, from, to);
   }
 
-  /** E in the search window: everything that fits goes into the backpack. Closes if the crate is empty after it. */
+  private report(r: MoveResult, _from: Inventory, to: Inventory): MoveResult {
+    if (r.moved > 0) this.opts.onChange?.();
+    const crate = this.opts.crate?.inventory;
+    if (r.refused === 'bagNotEmpty') this.say(t('inv.bagNotEmpty'));
+    else if (r.refused === 'notHere') this.say(t('inv.notHere'));
+    else if (r.refused === 'wontFit') this.say(t(to === crate ? 'inv.keepIt' : 'inv.notHere'));
+    else if (r.refused === 'full') this.say(t(to === crate ? 'inv.crateFull' : 'inv.full'));
+    return r;
+  }
+
+  /** E in the search window: everything that fits goes to her. Closes if the crate is empty after it. */
   takeAll(): void {
     const crate = this.opts.crate?.inventory;
     if (!crate) return;
     let full = false;
     for (let i = 0; i < crate.size; i++) {
-      const s = crate.slots[i];
-      if (!s) continue;
-      this.move(crate, i, this.opts.bag);
+      if (!crate.slots[i]) continue;
+      const before = { ...crate.slots[i]! };
+      const r = this.gear.take(crate, i);
+      if (r.moved > 0) this.opts.onTaken?.(before.itemId, r.moved);
       if (crate.slots[i]) full = true;
     }
-    this.refresh();
+    this.opts.onChange?.();
+    this.after();
     if (full) this.say(t('inv.full'));
     else this.close();
   }
@@ -350,9 +549,9 @@ export class InventoryPanel {
   private say(line: string): void {
     this.flash?.destroy();
     const f = (this.flash = this.add(
-      this.scene.add.text(GAME_WIDTH / 2, this.frame.y, line, { fontFamily: FONT, fontSize: '22px', color: C.warn, backgroundColor: '#0b0d12ee', padding: { x: 12, y: 6 } }).setOrigin(0.5, 1),
+      this.scene.add.text(GAME_WIDTH / 2, this.frame.y, line, { fontFamily: FONT, fontSize: '15px', color: C.warn, backgroundColor: '#0b0d12ee', padding: { x: 8, y: 4 } }).setOrigin(0.5, 1),
     ));
-    f.setPosition(this.frame.x, this.frame.y - SLOT / 2 - 10);
+    f.setPosition(this.frame.x, this.frame.y - this.frame.height / 2 - 6);
     this.scene.tweens.add({ targets: f, alpha: 0, delay: 1200, duration: 400, onComplete: () => f.destroy() });
   }
 
@@ -360,32 +559,52 @@ export class InventoryPanel {
   handleKeys(k: PanelKeys): void {
     if (this.closed) return;
     if (k.close) return this.close();
-    if (k.takeAll) return this.takeAll();
+    if (k.takeAll) return this.isSearch ? this.takeAll() : this.wear();
     const dx = (k.right ? 1 : 0) - (k.left ? 1 : 0);
     const dy = (k.down ? 1 : 0) - (k.up ? 1 : 0);
     if (dx || dy) this.moveCursor(dx, dy);
-    if (k.act) this.act(this.grids[this.cursor.grid].cells[this.cursor.index]);
+    const cell = this.cell(this.cursor);
+    if (k.act && cell) this.act(cell);
   }
 
+  /** Arrows: the nearest slot in that direction, across all grids (the body slots are not a plain grid). */
   private moveCursor(dx: number, dy: number): void {
-    let { grid: gi, index } = this.cursor;
-    let g = this.grids[gi];
-    const rows = (gr: Grid) => Math.ceil(gr.inv.size / gr.cols);
-    let col = index % g.cols;
-    let row = Math.floor(index / g.cols);
-    col += dx;
-    row = Phaser.Math.Clamp(row + dy, 0, rows(g) - 1);
-    if (col < 0 && gi > 0) {
-      g = this.grids[--gi];
-      col = g.cols - 1;
-      row = Math.min(row, rows(g) - 1);
-    } else if (col >= g.cols && gi < this.grids.length - 1) {
-      g = this.grids[++gi];
-      col = 0;
-      row = Math.min(row, rows(g) - 1);
+    const from = this.cell(this.cursor);
+    if (!from) return;
+    let best: Cell | undefined;
+    let bestScore = Infinity;
+    for (const g of this.grids) {
+      for (const c of g.cells) {
+        const ax = c.x - from.x;
+        const ay = c.y - from.y;
+        const along = ax * dx + ay * dy;
+        if (along <= 1) continue;
+        const across = Math.abs(dx ? ay : ax);
+        const score = along + across * 2.5;
+        if (score < bestScore) {
+          bestScore = score;
+          best = c;
+        }
+      }
     }
-    col = Phaser.Math.Clamp(col, 0, g.cols - 1);
-    this.cursor = { grid: gi, index: Math.min(row * g.cols + col, g.inv.size - 1) };
+    if (best) this.cursor = { grid: best.grid.kind, index: best.index };
+    this.refresh();
+  }
+
+  /** After a change: lay the window out again if the backpack changed the carry slots, else just redraw. */
+  private after(): void {
+    if (this.closed) return;
+    if (this.gear.carry.size !== this.builtFor || this.gear.backpack !== this.builtPack) {
+      for (const o of this.objects) o.destroy();
+      this.objects = [];
+      this.grids = [];
+      this.flash = undefined;
+      const max = this.cursor.grid === 'carry' ? this.gear.carry.size - 1 : Infinity;
+      this.cursor = { ...this.cursor, index: Math.min(this.cursor.index, max) };
+      this.build();
+      this.objects[0] && (this.objects[0] as Phaser.GameObjects.Rectangle).setAlpha(0.6);
+      return;
+    }
     this.refresh();
   }
 
@@ -393,37 +612,60 @@ export class InventoryPanel {
   refresh(): void {
     for (const g of this.grids) {
       const used = g.inv.usedSlots;
-      g.title.setText(g.titleKey === 'inv.bag' ? `${t('inv.bag')}  ${used}/${g.inv.size}` : g.titleKey);
+      g.title?.setText(g.kind === 'carry' ? `${g.titleText}  ${used}/${g.inv.size}` : g.titleText);
       for (const c of g.cells) {
         const s = g.inv.slots[c.index];
         const def = s ? itemDef(s.itemId) : undefined;
         c.icon.setVisible(!!s);
+        c.label?.setVisible(!s);
         if (s) c.icon.setFrame(iconFrame(s.itemId));
-        if (!this.press?.dragging || this.press.cell !== c) c.icon.setAlpha(this.held === c ? 0.45 : 1);
-        c.count.setText(s && (s.count > 1 || def!.maxStack > 1) && s.count > 1 ? String(s.count) : '');
-        c.strip.setVisible(!!def).setFillStyle(def ? CATEGORY_COLOR[def.category] : 0, 0.9);
+        const held = this.held?.grid === g.kind && this.held.index === c.index;
+        if (!this.press?.dragging || this.press.cell !== c) c.icon.setAlpha(held ? 0.45 : 1);
+        c.count.setText(s && s.count > 1 ? String(s.count) : '');
+        const strip = def ? stripColor(def) : undefined;
+        c.strip.setVisible(strip !== undefined).setFillStyle(strip ?? 0, 0.9);
         const rare = def?.rarity === 'rare';
-        c.bg.setStrokeStyle(3, rare ? RARE : C.slotEdge, rare ? 0.9 : 1).setFillStyle(rare ? 0x2b2117 : C.slot);
+        const edge = rare ? RARE : g.kind === 'worn' ? C.wornEdge : C.slotEdge;
+        c.bg.setStrokeStyle(2, edge, rare ? 0.9 : 1).setFillStyle(rare ? 0x2b2117 : C.slot);
       }
     }
-    const cell = this.grids[this.cursor.grid].cells[this.cursor.index];
-    this.frame.setPosition(cell.x, cell.y).setStrokeStyle(4, this.held ? 0xec8a4a : C.cursor);
+    const cell = this.cell(this.cursor) ?? this.grids.find((g) => g.cells.length)!.cells[0];
+    this.cursor = { grid: cell.grid.kind, index: cell.index };
+    this.frame.setPosition(cell.x, cell.y).setSize(cell.w + 6, cell.h + 6).setStrokeStyle(3, this.held ? 0xec8a4a : C.cursor);
     const s = cell.grid.inv.slots[cell.index];
     if (s) {
       const def = itemDef(s.itemId);
       this.name.setText(def.name + (s.count > 1 ? `  ×${s.count}` : '')).setColor(def.rarity === 'rare' ? hex(RARE) : C.text);
-      const kind = t(`item.category.${def.category}`) + (def.rarity === 'rare' ? ' · ' + t('item.rare') : '');
-      this.desc.setText(kind + '\n' + (def.desc ?? ''));
+      const kinds = [def.equip ? t('item.kind.gear') : '', def.rarity === 'rare' ? t('item.rare') : ''].filter(Boolean);
+      // a story thing gets its plate under the name; the description moves down under it
+      this.questTag.setVisible(!!def.quest).setY(this.name.y + this.name.height + 6);
+      this.desc.setY(this.name.y + this.name.height + 6 + (def.quest ? this.questTag.height + 8 : 3));
+      this.desc.setText((kinds.length ? kinds.join(' · ') + '\n' : '') + (def.desc ?? ''));
+      this.showStats(itemStats(def));
     } else {
-      this.name.setText('');
-      this.desc.setText(this.isSearch ? '' : t('inv.emptySlot'));
+      this.questTag.setVisible(false);
+      this.desc.setY(this.name.y + 28);
+      this.name.setText(cell.grid.kind === 'worn' ? capital(t(slotLabelKey(cell.index))) : '');
+      this.desc.setText(this.isSearch ? '' : t(cell.grid.kind === 'worn' ? 'inv.emptyWorn' : 'inv.emptySlot'));
+      this.showStats([]);
     }
-    if (this.totals) {
-      const tot = this.opts.bag.totals();
-      this.totals.setText(
-        (['scrap', 'parts', 'valuable'] as const).map((c) => `${t(`item.category.${c}`)}: ${tot[c] ?? 0}`).join('\n'),
-      );
+  }
+
+  /** The stat lines under the description, after a thin divider; hidden when the thing gives nothing. */
+  private showStats(stats: [string, boolean][]): void {
+    const g = this.statRule.clear();
+    let y = this.desc.y + this.desc.height + 10;
+    if (stats.length) {
+      g.lineStyle(2, C.slotEdge, 1).lineBetween(this.desc.x, y, this.desc.x + Math.min(this.statWidth, 200), y);
+      y += 10;
     }
+    this.statLines.forEach((line, i) => {
+      const st = stats[i];
+      line.setVisible(!!st).setY(y);
+      if (!st) return;
+      line.setText(st[0]).setColor(st[1] ? C.good : C.warn);
+      y += line.height + 6;
+    });
   }
 
   close(): void {
@@ -435,4 +677,8 @@ export class InventoryPanel {
     this.scene.tweens.add({ targets: objs, alpha: 0, duration: 120, onComplete: () => objs.forEach((o) => o.destroy()) });
     this.opts.onClose();
   }
+}
+
+function capital(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }

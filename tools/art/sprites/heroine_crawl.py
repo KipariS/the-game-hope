@@ -49,6 +49,8 @@ def frame(phase):
 
     def upper(name, roles, fn, rim=True, extra=None):
         r.part(name, roles, fn, rim)
+        if name not in r.parts:   # the backpack, when drawing without it (NOPACK=1)
+            return
         m, ro, ri = r.parts[name]
         r.parts[name] = (moved(m, extra), ro, ri)
 

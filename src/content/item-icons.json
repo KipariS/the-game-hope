@@ -18,6 +18,7 @@
   "basement_key": 13,
   "shovel": 14,
   "backpack": 15,
-  "knife": 16
+  "knife": 16,
+  "backpack_kids": 17
  }
 }

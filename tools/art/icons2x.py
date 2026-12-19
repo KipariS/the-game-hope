@@ -391,12 +391,31 @@ def knife():
     return I.done()
 
 
+def backpack_kids():
+    """Nora's school backpack from the kids room: faded red, a blue flap with a yellow star, a reflector strip."""
+    I = Icon()
+    I.rod((12, 6.5), (20, 6.5), 2.2, 'blue', flat(-0.15))                                   # top loop
+    I.poly([(7, 9), (25, 9), (27, 13), (27, 27), (5, 27), (5, 13)], 'red', vgrad(9, 27, 0.2, -0.35))
+    I.rect(4, 14, 6, 25, 'red', flat(-0.45)); I.rect(26, 14, 28, 25, 'red', flat(-0.4))    # side pockets
+    I.poly([(7, 9), (25, 9), (26.5, 12), (25, 19), (7, 19), (5.5, 12)], 'blue', vgrad(9, 19, 0.3, -0.15))  # flap
+    I.hline(8, 24, 19, 'blue', -0.5)
+    cx, cy = 16, 13.5                                                                       # the star on the flap
+    pts = [(cx + (3.6 if k % 2 == 0 else 1.5) * math.sin(k * math.pi / 5), cy - (3.6 if k % 2 == 0 else 1.5) * math.cos(k * math.pi / 5)) for k in range(10)]
+    I.poly(pts, 'gold', flat(0.3))
+    I.rect(7, 22, 25, 23.6, 'white', flat(0.1))                                             # reflector strip
+    I.hline(7, 25, 24, 'red', -0.5)
+    I.rect(14.5, 18, 17.5, 21, 'steel', flat(0.2))                                          # buckle
+    I.rect(5, 26, 27, 28, 'red', flat(-0.55))
+    I.dot(9, 10, 'white', 0.45)
+    return I.done()
+
+
 PAINTERS = {
     'scrap_pipe': scrap_pipe, 'scrap_plank': scrap_plank, 'scrap_cloth': scrap_cloth, 'scrap_nails': scrap_nails,
     'scrap_tape': scrap_tape, 'part_wires': part_wires, 'part_board': part_board, 'part_battery': part_battery,
     'part_tube': part_tube, 'valuable_medkit': valuable_medkit, 'valuable_bandage': valuable_bandage,
     'valuable_can': valuable_can, 'valuable_matches': valuable_matches, 'basement_key': basement_key,
-    'shovel': shovel, 'backpack': backpack, 'knife': knife,
+    'shovel': shovel, 'backpack': backpack, 'knife': knife, 'backpack_kids': backpack_kids,
 }
 
 

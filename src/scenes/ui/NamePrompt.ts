@@ -1,12 +1,13 @@
 // The window where the player names the family dog (at the family photo). A pixel frame in the middle of the screen:
-// what is on the photo, the question, a line with a blinking caret and two buttons.
+// what is on the photo, the question, a line with a blinking caret and two buttons. After Enter it asks once more
+// ("Точно Бублик?"): the name cannot be changed until a new game.
 //
 // Typing goes into a hidden HTML <input>: so any keyboard layout works (Russian too), and on a phone the
 // on-screen keyboard comes up. While the window is open the game does not capture keys (W, A, S, D, E...).
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH } from '../../config';
 import { t } from '../../content';
-import { cleanDogName, DOG_NAME_MAX, typingDogName } from '../../core/dogName';
+import { cleanDogName, DOG_NAME_MAX, typingDogName, withDogName } from '../../core/dogName';
 import { drawFrame, P, UI, UI_FONT } from './pixelUi';
 
 const W = 760;
@@ -23,51 +24,44 @@ export interface NamePromptOptions {
 export class NamePrompt {
   private readonly box: Phaser.GameObjects.Container;
   private readonly input: HTMLInputElement;
+  private readonly frame: Phaser.GameObjects.Graphics;
+  private readonly shade: Phaser.GameObjects.Rectangle;
+  private readonly title: Phaser.GameObjects.Text;
+  private readonly body: Phaser.GameObjects.Text;
   private readonly field: Phaser.GameObjects.Text;
   private readonly hint: Phaser.GameObjects.Text;
+  private readonly warn: Phaser.GameObjects.Text;
+  private readonly ok: Phaser.GameObjects.Container;
+  private readonly later: Phaser.GameObjects.Container;
+  private readonly yes: Phaser.GameObjects.Container;
+  private readonly back: Phaser.GameObjects.Container;
   private readonly caretTimer: Phaser.Time.TimerEvent;
   private caretOn = true;
   private done = false;
+  /** The second step: "Точно Бублик?" — the name cannot be changed in this game afterwards. */
+  private asking?: string;
 
   constructor(private readonly scene: Phaser.Scene, private readonly o: NamePromptOptions) {
     const kb = scene.input.keyboard;
     kb?.disableGlobalCapture(); // let the letters reach the text field
 
     const style = { fontFamily: UI_FONT, color: UI.text, lineSpacing: 10 };
-    const title = scene.add.text(0, 0, t('dogname.title'), { ...style, fontSize: '20px', color: UI.gold }).setOrigin(0.5, 0);
-    const body = scene.add.text(0, 0, t('dogname.text'), { ...style, fontSize: '14px', wordWrap: { width: W - 26 * P } }).setOrigin(0.5, 0);
+    this.title = scene.add.text(0, 0, '', { ...style, fontSize: '20px', color: UI.gold }).setOrigin(0.5, 0);
+    this.body = scene.add.text(0, 0, '', { ...style, fontSize: '14px', wordWrap: { width: W - 26 * P } }).setOrigin(0.5, 0);
     this.field = scene.add.text(0, 0, '', { ...style, fontSize: '24px', color: '#ffe2a0' }).setOrigin(0.5, 0);
     this.hint = scene.add.text(0, 0, '', { ...style, fontSize: '12px', color: UI.textDim }).setOrigin(0.5, 0);
-    const ok = this.button(t(o.touch ? 'dogname.ok.touch' : 'dogname.ok'), () => this.confirm());
-    const later = this.button(t(o.touch ? 'dogname.later.touch' : 'dogname.later'), () => this.later());
+    // said before she even types: the name stays for the whole game
+    this.warn = scene.add.text(0, 0, t('dogname.warn'), { ...style, fontSize: '12px', color: '#ec8a4a' }).setOrigin(0.5, 0);
+    this.ok = this.button(t(o.touch ? 'dogname.ok.touch' : 'dogname.ok'), () => this.confirm());
+    this.later = this.button(t(o.touch ? 'dogname.later.touch' : 'dogname.later'), () => this.postpone());
+    this.yes = this.button(t(o.touch ? 'dogname.yes.touch' : 'dogname.yes'), () => this.accept());
+    this.back = this.button(t(o.touch ? 'dogname.back.touch' : 'dogname.back'), () => this.edit());
 
-    // lay it out top to bottom
-    let y = 8 * P;
-    title.setY(y);
-    y += title.height + 5 * P;
-    body.setY(y);
-    y += body.height + 6 * P;
-    const lineY = y;
-    this.field.setY(y + 3 * P);
-    y += 14 * P;
-    this.hint.setY(y);
-    y += this.hint.height + 6 * P;
-    ok.setPosition(-W / 4 + 10 * P, y);
-    later.setPosition(W / 4 - 10 * P, y);
-    y += 16 * P;
-    const h = Math.ceil(y / P) * P;
-
-    const g = scene.add.graphics();
-    drawFrame(g, -W / 2, 0, W, h, { accent: 'rare' });
-    // the line she writes on
-    const lw = 64 * P;
-    g.fillStyle(0x0b0d12, 0.6).fillRect(-lw / 2, lineY, lw, 12 * P);
-    g.fillStyle(0x93776a, 1).fillRect(-lw / 2, lineY + 12 * P, lw, P);
-
-    const shade = scene.add.rectangle(-GAME_WIDTH / 2, -(GAME_HEIGHT - h) / 2, GAME_WIDTH, GAME_HEIGHT, 0x0b0d12, 0.55).setOrigin(0);
-    shade.setInteractive().on('pointerdown', () => this.focus());
+    this.frame = scene.add.graphics();
+    this.shade = scene.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, 0x0b0d12, 0.55).setOrigin(0);
+    this.shade.setInteractive().on('pointerdown', () => this.focus());
     this.box = scene.add
-      .container(GAME_WIDTH / 2, Math.round((GAME_HEIGHT - h) / 2), [shade, g, title, body, this.field, this.hint, ok, later])
+      .container(GAME_WIDTH / 2, 0, [this.shade, this.frame, this.title, this.body, this.field, this.hint, this.warn, this.ok, this.later, this.yes, this.back])
       .setScrollFactor(0)
       .setDepth(DEPTH)
       .setAlpha(0);
@@ -89,8 +83,49 @@ export class NamePrompt {
     this.focus();
 
     this.caretTimer = scene.time.addEvent({ delay: 450, loop: true, callback: () => ((this.caretOn = !this.caretOn), this.redraw()) });
-    this.redraw();
+    this.layout();
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.close());
+  }
+
+  /** Puts everything in place for the current step (typing, or "are you sure?") and draws the frame around it. */
+  private layout(): void {
+    const name = this.asking;
+    this.title.setText(name ? withDogName(t('dogname.confirm.title'), name) : t('dogname.title'));
+    this.body.setText(name ? withDogName(t('dogname.confirm.text'), name) : t('dogname.text'));
+    for (const o of [this.field, this.hint, this.warn, this.ok, this.later]) o.setVisible(!name);
+    for (const o of [this.yes, this.back]) o.setVisible(!!name);
+    let y = 8 * P;
+    this.title.setY(y);
+    y += this.title.height + 5 * P;
+    this.body.setY(y);
+    y += this.body.height + 6 * P;
+    const lineY = y;
+    if (!name) {
+      this.field.setY(y + 3 * P);
+      y += 14 * P;
+      this.hint.setY(y);
+      y += this.hint.height + 2 * P;
+      this.warn.setY(y);
+      y += this.warn.height + 6 * P;
+    } else {
+      y += 3 * P; // room between the warning and the buttons
+    }
+    const [a, b] = name ? [this.yes, this.back] : [this.ok, this.later];
+    a.setPosition(-W / 4 + 10 * P, y);
+    b.setPosition(W / 4 - 10 * P, y);
+    y += 16 * P;
+    const h = Math.ceil(y / P) * P;
+    const g = this.frame.clear();
+    drawFrame(g, -W / 2, 0, W, h, { accent: 'rare' });
+    if (!name) {
+      // the line she writes on
+      const lw = 64 * P;
+      g.fillStyle(0x0b0d12, 0.6).fillRect(-lw / 2, lineY, lw, 12 * P);
+      g.fillStyle(0x93776a, 1).fillRect(-lw / 2, lineY + 12 * P, lw, P);
+    }
+    const top = Math.round((GAME_HEIGHT - h) / 2);
+    this.box.setY(top);
+    this.shade.setPosition(-GAME_WIDTH / 2, -top);
   }
 
   /** A small framed button; a tap or click acts. */
@@ -115,6 +150,7 @@ export class NamePrompt {
   }
 
   private readonly onInput = (): void => {
+    if (this.asking) return;
     const v = typingDogName(this.input.value);
     if (v !== this.input.value) this.input.value = v;
     this.hint.setText('');
@@ -123,12 +159,19 @@ export class NamePrompt {
 
   private readonly onKey = (e: KeyboardEvent): void => {
     e.stopPropagation();
+    if (this.asking) {
+      // "are you sure?": Enter = yes, Esc = back to typing; letters do nothing
+      if (e.key === 'Enter') this.accept();
+      else if (e.key === 'Escape') this.edit();
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
       this.confirm();
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      this.later();
+      this.postpone();
     }
   };
 
@@ -144,11 +187,29 @@ export class NamePrompt {
       this.focus();
       return;
     }
+    // one more step: the name cannot be changed in this game, so she asks once more
+    this.asking = name;
+    this.layout();
+    this.focus();
+  }
+
+  /** "Да, точно": the name is remembered for good. */
+  private accept(): void {
+    const name = this.asking;
+    if (!name) return;
     this.close();
     this.o.onName(name);
   }
 
-  private later(): void {
+  /** "Исправить": back to the line, with what was typed still there. */
+  private edit(): void {
+    this.asking = undefined;
+    this.layout();
+    this.redraw();
+    this.focus();
+  }
+
+  private postpone(): void {
     this.close();
     this.o.onLater();
   }

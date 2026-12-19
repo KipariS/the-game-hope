@@ -11,7 +11,7 @@ const itemsById = new Map(items.map((i) => [i.id, i]));
 
 /** An item by id; unknown ids show up as a visible placeholder instead of crashing the game. */
 export function itemDef(id: string): ItemDef {
-  return itemsById.get(id) ?? { id, name: `?${id}`, category: 'scrap', maxStack: 1 };
+  return itemsById.get(id) ?? { id, name: `?${id}`, maxStack: 1 };
 }
 
 /** Loot tables by name (the `loot` property of a crate in the level). */

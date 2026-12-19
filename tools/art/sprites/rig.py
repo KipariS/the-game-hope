@@ -13,10 +13,15 @@ exec(SRC[:SRC.index('panels = []')].replace('os.makedirs(OUT, exist_ok=True)', '
 PAL = _g['PALETTES']['A']; hx = _g['hx']
 
 HD = int(os.environ.get('HD', '1'))
+# NOPACK=1: draw the heroine without her backpack (the game shows the "_nopack" sheets until she puts one on).
+NOPACK = os.environ.get('NOPACK') == '1'
+PACK_PARTS = ('pack', 'flap', 'strap')
 
 
 def hd_name(name):
-    """`heroine_walk_48x64_12f.png` -> `heroine_walk_48x64_12f@2x.png` when drawing at 2x."""
+    """`heroine_walk_48x64_12f.png` -> `heroine_walk_48x64_12f@2x.png` when drawing at 2x (`_nopack` without the backpack)."""
+    if NOPACK:
+        name = name.replace('.png', '_nopack.png')
     return name if HD == 1 else name.replace('.png', f'@{HD}x.png')
 
 
@@ -49,10 +54,21 @@ class Rig:
     def part(self, name, roles, fn, rim=True):
         m = Image.new('L', (self.W, self.H), 0); d = ImageDraw.Draw(m)
         fn(d if self.S == 1 else _Scaled(d, self.S))
+        if NOPACK and name.startswith(PACK_PARTS):
+            # not drawn; its shape is kept to drop the details painted on it (buckles, seams)
+            self.packmask = m if not hasattr(self, 'packmask') else Image.fromarray(
+                __import__('numpy').maximum(__import__('numpy').asarray(self.packmask), __import__('numpy').asarray(m)))
+            return
         self.parts[name] = (m, roles, rim); self.order.append(name)
     def put(self, x, y, role):
         self.details.append((x, y, role))
     def render(self, top_rim=('hair', 'roll', 'pack', 'scarf', 'face', 'body', 'head')):
+        if NOPACK and hasattr(self, 'packmask'):
+            pm = self.packmask
+            def on_pack(x, y):
+                X, Y = int(round(x * self.S)), int(round(y * self.S))
+                return 0 <= X < self.W and 0 <= Y < self.H and pm.getpixel((X, Y)) > 0
+            self.details = [d for d in self.details if not on_pack(d[0], d[1]) and not d[2].startswith('pack')]
         if self.S > 1:
             from rig_hd import render_hd
             return render_hd(self)

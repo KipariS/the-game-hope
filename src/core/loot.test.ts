@@ -3,9 +3,9 @@ import { Containers, rollLoot, seededRng, type LootTable } from './loot';
 import type { ItemDef } from './types';
 
 const defs: ItemDef[] = [
-  { id: 'plank', name: 'Plank', category: 'scrap', maxStack: 10 },
-  { id: 'wires', name: 'Wires', category: 'parts', maxStack: 5 },
-  { id: 'tube', name: 'Tube', category: 'parts', maxStack: 3, rarity: 'rare' },
+  { id: 'plank', name: 'Plank', maxStack: 10 },
+  { id: 'wires', name: 'Wires', maxStack: 5 },
+  { id: 'tube', name: 'Tube', maxStack: 3, rarity: 'rare' },
 ];
 const table: LootTable = {
   always: [{ item: 'plank', count: [2, 3] }],

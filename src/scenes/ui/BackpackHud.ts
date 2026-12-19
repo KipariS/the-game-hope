@@ -1,8 +1,8 @@
-// The backpack in the top-left corner (a framed plate with slots used; a click opens the backpack)
+// Her things in the top-left corner (a framed plate: the backpack she wears, slots used; a click opens the window)
 // and the item cards under it: "+2 Доска" with the item's icon, sliding in when she finds something.
 import Phaser from 'phaser';
 import { itemDef } from '../../content';
-import type { Inventory } from '../../core/inventory';
+import type { Gear } from '../../core/gear';
 import { ICON_DENSITY, iconFrame, ITEMS_TEXTURE } from './InventoryPanel';
 import { drawFrame, P, UI, UI_FONT } from './pixelUi';
 
@@ -20,7 +20,7 @@ export class BackpackHud {
   private shown = true;
   private readonly plateH: number;
 
-  constructor(private readonly scene: Phaser.Scene, private readonly bag: Inventory, onOpen: () => void) {
+  constructor(private readonly scene: Phaser.Scene, private readonly gear: Gear, onOpen: () => void) {
     const g = scene.add.graphics();
     this.icon = scene.add.image(PAD + 2, PAD + 2, ITEMS_TEXTURE, iconFrame('backpack')).setOrigin(0).setScale(3 / ICON_DENSITY);
     this.label = scene.add.text(0, 0, '', { fontFamily: UI_FONT, fontSize: '16px', color: UI.text });
@@ -49,8 +49,12 @@ export class BackpackHud {
   }
 
   refresh(): void {
-    this.label.setText(`${this.bag.usedSlots}/${this.bag.size}`);
-    this.label.setColor(this.bag.freeSlots === 0 ? '#ec8a4a' : UI.text);
+    const bag = this.gear.carry;
+    this.label.setText(`${bag.usedSlots}/${bag.size}`);
+    this.label.setColor(bag.freeSlots === 0 ? '#ec8a4a' : UI.text);
+    // the backpack she wears; with none, a faint outline of one: she only has her pockets
+    const pack = this.gear.backpack;
+    this.icon.setFrame(iconFrame(pack ?? 'backpack')).setAlpha(pack ? 1 : 0.35);
   }
 
   /** A card under the backpack: the item's icon in a slot, "+2" and its name. Cards stack, slide in and fade. */
@@ -59,7 +63,7 @@ export class BackpackHud {
     const scene = this.scene;
     const def = itemDef(itemId);
     const rare = def.rarity === 'rare';
-    const accent = rare ? 'rare' : def.category === 'quest' ? 'look' : 'item';
+    const accent = rare ? 'rare' : def.quest ? 'look' : 'item';
     const plus = scene.add.text(0, 0, `+${count}`, { fontFamily: UI_FONT, fontSize: '16px', color: UI.gold });
     const name = scene.add.text(0, 0, def.name, { fontFamily: UI_FONT, fontSize: '16px', color: rare ? UI.gold : UI.text });
     const slot = 12 * P;
