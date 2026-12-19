@@ -241,8 +241,9 @@ def yard_thing(look, opened):
     return outlined(img)
 
 
-from icons2x import woodbox, note_pinned, knife_hand
+from icons2x import woodbox, note_pinned, knife_hand, backpack_kids
 knife_hand().save(ROOT / 'src/assets/sprites/props/knife_hand@2x.png')
+backpack_kids().save(ROOT / 'src/assets/sprites/props/backpack_kids@2x.png')   # on the kids room floor: as big as its icon
 for k in (True, False):        # the note by the door, pinned to the porch crate by her knife (and after she took it)
     note_pinned(k).save(ROOT / f'src/assets/sprites/props/note_{"knife" if k else "fallen"}@2x.png')
 for opened in (False, True):   # the log box is painted natively at 2× (icons2x.woodbox)

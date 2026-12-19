@@ -3,7 +3,7 @@ import { GAME_HEIGHT, GAME_WIDTH, UI_SCALE } from '../config';
 import { SceneLighting } from './art/lighting';
 import { addArt, addArtTiles, addStrip, artHeight, density, loadArt, loadArtTiles, scrollStrip } from './art/hd';
 import { asBackdrop, installPixelView, viewLeft, type PixelView } from './pixelView';
-import { items, lootTables, note, t } from '../content';
+import { itemDef, items, lootTables, note, t } from '../content';
 import heroParams from '../content/hero.json';
 import { Hero, type HeroInput, type HeroState } from '../core/platformer/hero';
 import { parseTiledLevel, rectContains, type LevelGrid, type LevelObject, type Rect, type TiledMap } from '../core/platformer/level';
@@ -29,6 +29,7 @@ import pipeSwingUrl from '../assets/sprites/props/pipe_swing.png';
 import knifeHandUrl from '../assets/sprites/props/knife_hand@2x.png';
 import noteKnifeUrl from '../assets/sprites/props/note_knife@2x.png';
 import noteFallenUrl from '../assets/sprites/props/note_fallen@2x.png';
+import backpackKidsUrl from '../assets/sprites/props/backpack_kids@2x.png';
 import dogParams from '../content/dog.json';
 import healthParams from '../content/health.json';
 import { Health } from '../core/health';
@@ -65,6 +66,9 @@ type Keys = Record<'left' | 'right' | 'up' | 'down' | 'a' | 'd' | 'w' | 's' | 's
  * `searching` = she is going through a crate or working with a tool (moving cancels it); `inventory` = the backpack /
  * crate window is open. `down` = she passed out from her wounds: the screen goes dark and she comes to at the door.
  */
+/** Saves from before gear carried 12 things in a backpack: they get the kids room backpack on her back. */
+const LOOT_OPTIONS = { legacyBackpack: 'backpack_kids' };
+
 type Mode = 'asleep' | 'waking' | 'play' | 'reading' | 'searching' | 'inventory' | 'down' | 'naming';
 
 /** The parallax strips are drawn so that this many px of them stay above the ground line. */
@@ -175,7 +179,7 @@ export class LevelScene extends Phaser.Scene {
   private hatchOpen = false;
   private hatchLid?: Phaser.GameObjects.Image;
   /** What she carries and what lies in the crates. Plain data inside: the save system stores `loot.toJSON()`. */
-  loot = new LootState(items);
+  loot = new LootState(items, LOOT_OPTIONS);
   private hud!: BackpackHud;
   private inventory?: InventoryPanel;
   /** The crate being searched (or the stove being cleaned): progress in seconds and the little bar over it. */
@@ -227,6 +231,7 @@ export class LevelScene extends Phaser.Scene {
     loadArt(this, 'prop-knife', knifeHandUrl);
     loadArt(this, 'note-knife', noteKnifeUrl);
     loadArt(this, 'note-fallen', noteFallenUrl);
+    loadArt(this, 'prop-backpack_kids', backpackKidsUrl);
     this.load.spritesheet(HEARTS_TEXTURE, heartsUrl, { frameWidth: 9, frameHeight: 8 });
     preloadFire(this);
     preloadDog(this);
@@ -252,7 +257,7 @@ export class LevelScene extends Phaser.Scene {
     this.controls = undefined;
     this.inside = false;
     this.hatchOpen = false;
-    this.loot = new LootState(items);
+    this.loot = new LootState(items, LOOT_OPTIONS);
     this.inventory = undefined;
     this.search = undefined;
     this.health = new Health(healthParams);
@@ -288,7 +293,7 @@ export class LevelScene extends Phaser.Scene {
     this.lighting.lit(this.sprite);
     this.syncSprite();
     this.addAsh();
-    this.hud = new BackpackHud(this, this.loot.bag, () => this.openInventory());
+    this.hud = new BackpackHud(this, this.loot.gear, () => this.openInventory());
     this.hud.hide(); // shows up once she is awake, together with the controls plate
     this.healthHud = new HealthHud(this, this.health.params.max, this.health.hp);
     this.healthHud.hide();
@@ -480,7 +485,8 @@ export class LevelScene extends Phaser.Scene {
       if (kind === 'pickup') {
         // the key lies on the ground; other things have their own sprite (`look`: the shovel stuck in the garden bed)
         const tex = obj.props.look && this.textures.exists('prop-' + obj.props.look) ? 'prop-' + obj.props.look : 'key';
-        u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y) + (tex === 'key' ? 0 : 3), tex).setOrigin(0.5, 1).setDepth(depth);
+        // the shovel is stuck 3 units into the garden bed
+        u.sprite = addArt(this, Math.round(obj.x), Math.round(obj.y) + (obj.props.look === 'shovel' ? 3 : 0), tex).setOrigin(0.5, 1).setDepth(depth);
       }
       if (kind === 'container') {
         const table = lootTables[obj.props.loot ?? ''] ?? {};
@@ -538,7 +544,7 @@ export class LevelScene extends Phaser.Scene {
       best.kind === 'door' ? (this.inside ? 'door.exit' : 'door.enter')
       : best.kind === 'note' ? 'note.prompt'
       : best.kind === 'pickup' ? 'pickup.prompt'
-      : best.kind === 'hatch' && this.loot.bag.has(best.obj.props.key ?? '') ? 'hatch.prompt'
+      : best.kind === 'hatch' && this.loot.gear.has(best.obj.props.key ?? '') ? 'hatch.prompt'
       : best.kind === 'container' ? (best.container?.searched ? 'crate.open' : 'crate.search')
       : best.kind === 'hearth' ? this.hearthPrompt(best)
       : 'inspect.prompt';
@@ -603,7 +609,8 @@ export class LevelScene extends Phaser.Scene {
   /** Takes the thing: it flies up to her and its icon appears in the corner of the screen. */
   private pickUp(u: Usable): void {
     const item = u.obj.props.item ?? u.obj.name;
-    if (this.loot.bag.add(item, 1) > 0) {
+    const got = this.loot.gear.pickUp(item);
+    if (got === 'full') {
       u.used = false;
       this.say(t('inv.full'), u.obj, 'warn');
       return;
@@ -739,7 +746,7 @@ export class LevelScene extends Phaser.Scene {
     this.hero.vx = 0;
     this.prompt.hide();
     this.inventory = new InventoryPanel(this, {
-      bag: this.loot.bag,
+      gear: this.loot.gear,
       crate,
       touch: !!this.touch,
       onTaken: (item, count) => {
@@ -772,7 +779,7 @@ export class LevelScene extends Phaser.Scene {
   /** What E does at a hearth, said on the plate over it. */
   private hearthPrompt(u: Usable): string {
     const h = u.hearth!;
-    const has = (id?: string) => !!id && this.loot.bag.has(id);
+    const has = (id?: string) => !!id && this.loot.gear.has(id);
     if (h.state === 'dirty' && has(u.obj.props.dirty)) return 'hearth.clean';
     if (h.state === 'cold' && has(u.obj.props.fuel) && has(u.obj.props.igniter)) return 'hearth.light';
     return 'inspect.prompt';
@@ -794,7 +801,7 @@ export class LevelScene extends Phaser.Scene {
       return;
     }
     if (h.state === 'dirty') {
-      if (!this.loot.bag.has(dirty)) {
+      if (!this.loot.gear.has(dirty)) {
         this.say(t(u.obj.props.text ?? key), u.obj, 'warn');
         return;
       }
@@ -968,7 +975,7 @@ export class LevelScene extends Phaser.Scene {
     if (this.attack || this.attackCooldown > 0 || this.hero.climbing || this.hero.crouching) return;
     this.attackCooldown = ATTACK.cooldown;
     // the pipe hits harder from further away; the knife is better than a kick
-    const weapon: Weapon = this.loot.bag.has(ATTACK.pipe.item) ? 'pipe' : this.loot.bag.has(ATTACK.knife.item) ? 'knife' : 'kick';
+    const weapon: Weapon = this.loot.gear.has(ATTACK.pipe.item) ? 'pipe' : this.loot.gear.has(ATTACK.knife.item) ? 'knife' : 'kick';
     const held =
       weapon === 'pipe' ? this.add.image(0, 0, 'prop-pipe')
       : weapon === 'knife' ? addArt(this, 0, 0, 'prop-knife')
@@ -1031,7 +1038,7 @@ export class LevelScene extends Phaser.Scene {
   private tryHatch(u: Usable): void {
     const key = u.obj.props.key ?? '';
     if (this.hatchOpen) return;
-    if (!this.loot.bag.has(key)) {
+    if (!this.loot.gear.has(key)) {
       u.used = false; // still worth a look later: keep the sparkle
       this.say(t(u.obj.props.text ?? ''), u.obj, 'warn');
       return;
@@ -1180,7 +1187,7 @@ export class LevelScene extends Phaser.Scene {
   /** Read, she pulls the knife out of the crate: her first weapon. The sheet slides down to the floor. */
   private takeNoteGift(u: Usable): void {
     const item = u.obj.props.gives ?? '';
-    if (this.loot.bag.add(item, 1) > 0) {
+    if (this.loot.gear.pickUp(item) === 'full') {
       u.used = false; // keeps glinting: the knife is still there
       this.say(t('inv.full'), u.obj, 'warn');
       return;
@@ -1479,7 +1486,17 @@ export class LevelScene extends Phaser.Scene {
     const gone = new Set(w.dogsGone ?? []);
     this.dogs.forEach((d, i) => gone.has(String(i)) && d.remove());
     // saves from before the backpack kept carried things here (only the basement key)
-    for (const item of w.items ?? []) if (!this.loot.bag.has(item)) this.loot.bag.add(item, 1);
+    for (const item of w.items ?? []) if (!this.loot.gear.has(item)) this.loot.bag.add(item, 1);
+    // one-of-a-kind things she already has (an older save got the backpack on her back) are gone from the floor
+    for (const u of this.usables) {
+      const item = u.obj.props.item;
+      if (u.kind !== 'pickup' || u.used || !item || itemDef(item).maxStack !== 1 || !this.loot.gear.has(item)) continue;
+      u.used = true;
+      u.sprite?.destroy();
+      u.sprite = undefined;
+      u.sparkle?.destroy();
+      u.sparkle = undefined;
+    }
     this.syncCrates();
     this.hud.refresh();
     this.house?.rooms.markVisited(w.rooms);
