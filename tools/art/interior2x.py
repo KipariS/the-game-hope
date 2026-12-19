@@ -557,9 +557,10 @@ def paint_hall(R, ctx):
     R.block(cx + 4, fl - 10, cx + 10, fl, '#7a4e29'); R.block(cx + 10, fl - 5, cx + 15, fl, '#7a4e29')
     # a small mirror and a key rack (empty: the key is out in the pipe)
     frame_pic(R, x0 + 100, fl - 70, 14, 20, '#c8a060', lambda a, b, c, d: (R.rect(a, b, c, d, '#8fa2ac'), R.line([(a + 2, b + 2), (a + 5, d - 3)], '#c9d6dc')))
-    R.wood(x0 + 124, fl - 58, x0 + 140, fl - 55, '#7a4e29')
+    # the key rack hangs between the coats and the mirror, clear of the door frame
+    R.wood(x0 + 79, fl - 58, x0 + 95, fl - 55, '#7a4e29')
     for k in range(3):
-        R.rect(x0 + 127 + k * 5, fl - 55, x0 + 128 + k * 5, fl - 52, '#a19a88')
+        R.rect(x0 + 82 + k * 5, fl - 55, x0 + 83 + k * 5, fl - 52, '#a19a88')
     # height marks on the kitchen door post (inspect 'marks')
     # height marks: pencil lines on the left jamb of the kitchen doorway, the last one at Нора's own height
     mx = x0 + w + 2

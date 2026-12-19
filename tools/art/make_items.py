@@ -1,13 +1,12 @@
-"""Item icons (16×16, one sheet) and crate sprites, in palette A "Ржавый закат".
+"""Item icons (one sheet, painted by icons2x.py) and crate sprites, in palette A "Ржавый закат".
 
 Run: python3 tools/art/make_items.py
 Output:
-  src/assets/sprites/items/items_16@2x.png    (2×: 32 px frames) icons in one row, frame order = ICONS below
+  src/assets/sprites/items/items_16@2x.png    (2×: 32 px frames) icons in one row, frame order = icons2x.PAINTERS
   src/content/item-icons.json                 item id -> frame index (the game reads it)
   src/assets/sprites/containers/<look>_<state>@2x.png   crates: closed / open
 
-Icons are drawn as ASCII pixel maps: each character is a palette role (see KEY). To change an icon,
-edit its map and run the script. In the game an icon is shown 4× (64 px) inside an inventory slot.
+Icons: see icons2x.py (one function per item). In the game an icon fills an inventory slot.
 """
 import json
 from pathlib import Path
@@ -28,250 +27,6 @@ COL.update(
     olive='#5d6a45', olive_h='#7c8a5a', olive_s='#3f4a30',
 )
 
-KEY = {
-    '.': None, 'o': 'outline',
-    'm': 'metal', 'M': 'metal_s', 'r': 'rust',
-    'w': 'wood', 'W': 'wood_s', 'h': 'wood_h', 'd': 'wood_d',
-    'b': 'blue', 'B': 'blue_s', 'i': 'blue_h',
-    'p': 'paper', 'P': 'paper_s',
-    'g': 'green', 'G': 'green_s', 'e': 'green_h',
-    'x': 'red', 'X': 'red_s',
-    'l': 'glass', 'y': 'glow',
-    'k': 'pack', 'K': 'pack_s', 'j': 'pack_h',
-    'c': 'brick_h', 'C': 'brick',
-    'f': 'floor', 'F': 'floor_s',
-}
-
-ICONS = {
-    'scrap_pipe': """
-...........ooo..
-..........ommMo.
-.........ommmMo.
-........omrmMo..
-.......ommmMo...
-......omrmMo....
-.....ommmMo.....
-....ommrMo......
-...ommmMo.......
-..ommmMo........
-.oommMo.........
-ommmMMo.........
-oMMMMo..........
-.oooo...........
-""",
-    'scrap_plank': """
-................
-.oooooooooooooo.
-ohhhhhhhhhhhhhho
-owwwwwdwwwwwwwwo
-owwddwwwwwwwMwwo
-owwwwwwwwwddwwwo
-oWWWWWWWWWWWWWWo
-.oooooooooooooo.
-""",
-    'scrap_cloth': """
-.....ooooo......
-...oopPppPoo....
-..opppPppppPo...
-.opPppppPPpppo..
-.oxxxxxxxxxxxxo.
-.oppPpppppPpppo.
-opppppPppppppPpo
-oxxxxxxxxxxxxxxo
-oPppppPpppppPPPo
-oPPPPPPPPPPPPPPo
-.oooooooooooooo.
-""",
-    'scrap_nails': """
-..ooo.....ooo...
-.ommmo...ommmo..
-..oMo.....oMo...
-...mo.....om....
-...mo..o..om....
-...mo.omo.om....
-...mo.oMo.om....
-...mo..mo.om....
-...Mo..mo.oM....
-...Mo..mo.oM....
-....o..Mo..o....
-.......Mo.......
-........o.......
-""",
-    'scrap_tape': """
-.....oooooo.....
-...oobbbbbboo...
-..obbiiiiiibbo..
-.obiioooooobbBo.
-.obiofFFFFFobBo.
-.obioF....FobBo.
-.obioF....FobBo.
-.obioF....FobBo.
-.obbooFFFFoobBo.
-..oBbbooooobBo..
-...ooBBBBBBoo...
-.....oooooo.....
-""",
-    'part_wires': """
-....oooooooo....
-..oocrrrrrrcoo..
-.ocroooooooorco.
-ocro..oooo..orco
-ocro.orrrro.orco
-ocro.oroocro.oco
-ocrooroo.oco.oco
-.ocrrooo.ocroooo
-..oocrrrrrcoo.oc
-....ooooooo...oc
-...............o
-""",
-    'part_board': """
-oooooooooooooooo
-ogggggggggggggGo
-ogeeeegggoooogGo
-ogggegggoMMMMogo
-ogyggeeeoMMMMogo
-oggggggeooooogGo
-ogeeeeeeeeegggGo
-ogggggggggeggyGo
-ogooooggggeggggo
-ogoMMogeeeeggGGo
-ogooooggggggggGo
-oGGGGGGGGGGGGGGo
-omMmMmMmMmMmMmMo
-oooooooooooooooo
-""",
-    'part_battery': """
-......oooo......
-......ommo......
-....oooooooo....
-....ommmmmMo....
-....occccccCo...
-....occccccCo...
-....oyyyyyyCo...
-....occccccCo...
-....occccccCo...
-....occccccCo...
-....oCCCCCCCo...
-....ommmmmMMo...
-....oMMMMMMMo...
-.....ooooooo....
-""",
-    'part_tube': """
-......ooo.......
-.....olllo......
-....ollllyo.....
-...olly.yllo....
-...oly...ylo....
-...ol.yyy.lo....
-...ol.yoy.lo....
-...ol.y.y.yo....
-...oly.y.yyo....
-....oooooooo....
-....ommmmmMo....
-....oMMMMMMo....
-.....mo.om......
-.....o...o......
-""",
-    'valuable_medkit': """
-......oooo......
-.....oo..oo.....
-oooooooooooooooo
-oppppppppppppppo
-oppppppxxppppppo
-opppppoxxoppPppo
-opppxxxxxxxxpPpo
-opppxxxxxxxxpPpo
-opppppoxxoppPppo
-oppppppxxppppPpo
-oPPPPPPPPPPPPPPo
-oooooooooooooooo
-""",
-    'valuable_bandage': """
-....oooooo......
-..oopppppPoo....
-.oppPPPPPPppo...
-oppPooooooPppo..
-opPo.oooo.oPpo..
-opPo.o..o.oPpoo.
-opPo.oooo.oPpppo
-oppPooooooPpppPo
-.oppPPPPPPppPPPo
-..ooppppppooooo.
-....oooooo......
-""",
-    'valuable_can': """
-....oooooooo....
-...ommmmmmmMo...
-...oMmmmmmMMo...
-...occcccccCo...
-...opppppppPo...
-...opxxpxxpPo...
-...opxxxxxpPo...
-...oppxxxppPo...
-...opppppppPo...
-...occcccccCo...
-...ommmmmmmMo...
-....oooooooo....
-""",
-    'valuable_matches': """
-..o.o.o.........
-.oxoxoxo........
-.oXoXoXo........
-..ohohoh........
-..ohohoh........
-oooooooooooooo..
-owwwwwwwwwwwwWo.
-owppppppppppwWo.
-owpxpxpxpxppwWo.
-owppppppppppwWo.
-oWWWWWWWWWWWWWo.
-.oooooooooooooo.
-""",
-    'basement_key': """
-..oooo..........
-.ojjjjo.........
-ojjoojjo........
-ojo..ojoooooooo.
-ojo..ojjjjjjjjjo
-ojjoojjooooojojo
-.bjjjjo.....ojoo
-..bbbo......oo..
-""",
-    'shovel': """
-............ooo.
-...........ohWo.
-...........owWo.
-............oo..
-...........owo..
-..........owo...
-.........owo....
-........owo.....
-...oo..owo......
-..ommoowo.......
-.ommmmoo........
-ommmmmMo........
-ommmmMMo........
-.ommMMo.........
-..oMMo..........
-...oo...........
-""",
-    'backpack': """
-.....oooooo.....
-....oKo..oKo....
-...ooooooooooo..
-..okkkkkkkkkKo..
-.okjjjjjjjjkKKo.
-.okkkkkkkkkkKKo.
-.okkkoooookkKKo.
-.okkkomMmokkKKo.
-.okkkoooookkKKo.
-.okkkkkkkkkkKKo.
-.okjjjjjjjjkKKo.
-.okkkkkkkkkkKKo.
-..oKKKKKKKKKKo..
-...oooooooooo...
-""",
-}
 
 
 def hexrgba(h):
@@ -279,29 +34,16 @@ def hexrgba(h):
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) + (255,)
 
 
-def draw(art, size=16):
-    rows = [r for r in art.strip('\n').split('\n')]
-    img = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    w = max(len(r) for r in rows)
-    ox, oy = (size - w) // 2, (size - len(rows)) // 2
-    for y, row in enumerate(rows):
-        for x, ch in enumerate(row):
-            role = KEY.get(ch)
-            if ch not in KEY:
-                raise SystemExit(f'unknown pixel {ch!r}')
-            if role:
-                img.putpixel((ox + x, oy + y), hexrgba(COL[role]))
-    return img
-
-
-sheet = Image.new('RGBA', (16 * len(ICONS), 16), (0, 0, 0, 0))
+# Icons are painted natively at 32 px by icons2x.py (with volume). Frame order = icons2x.PAINTERS.
+from icons2x import PAINTERS, N as ICON_PX
+sheet = Image.new('RGBA', (ICON_PX * len(PAINTERS), ICON_PX), (0, 0, 0, 0))
 frames = {}
-for i, (name, art) in enumerate(ICONS.items()):
-    sheet.paste(draw(art), (i * 16, 0))
+for i, (name, paint) in enumerate(PAINTERS.items()):
+    sheet.paste(paint(), (i * ICON_PX, 0))
     frames[name] = i
-save_hd(sheet, ROOT / 'src/assets/sprites/items/items_16.png', pits=False)   # items_16@2x.png: 32 px frames
+sheet.save(ROOT / 'src/assets/sprites/items/items_16@2x.png')   # 32 px frames (16 world units)
 (ROOT / 'src/content/item-icons.json').write_text(json.dumps(
-    {'_doc': 'Generated by tools/art/make_items.py: item id -> frame in items_16.png', 'size': 16, 'frames': frames},
+    {'_doc': 'Generated by tools/art/make_items.py: item id -> frame in items_16@2x.png', 'size': 16, 'frames': frames},
     ensure_ascii=False, indent=1) + '\n')
 
 
@@ -499,20 +241,17 @@ def yard_thing(look, opened):
     return outlined(img)
 
 
-for look in ('woodbox', 'army'):
+from icons2x import woodbox, note_pinned, knife_hand
+knife_hand().save(ROOT / 'src/assets/sprites/props/knife_hand@2x.png')
+for k in (True, False):        # the note by the door, pinned to the porch crate by her knife (and after she took it)
+    note_pinned(k).save(ROOT / f'src/assets/sprites/props/note_{"knife" if k else "fallen"}@2x.png')
+for opened in (False, True):   # the log box is painted natively at 2× (icons2x.woodbox)
+    woodbox(opened).save(ROOT / f'src/assets/sprites/containers/woodbox_{"open" if opened else "closed"}@2x.png')
+for look in ('army',):
     for opened in (False, True):
         save_hd(box(look, opened), ROOT / f'src/assets/sprites/containers/{look}_{"open" if opened else "closed"}.png')
 for look in ('barrel', 'bin', 'junk'):
     for opened in (False, True):
         save_hd(yard_thing(look, opened), ROOT / f'src/assets/sprites/containers/{look}_{"open" if opened else "closed"}.png')
 
-# preview for review: icons 6×, crates 4×
-prev = Image.new('RGBA', (16 * 6 * 8 + 40, 16 * 6 * 2 + 60 * 4 + 40), hexrgba(COL['bg_s']))
-for i, name in enumerate(ICONS):
-    icon = draw(ICONS[name]).resize((96, 96), Image.NEAREST)
-    prev.alpha_composite(icon, (10 + (i % 8) * 98, 10 + (i // 8) * 98))
-for j, (look, opened) in enumerate([(l, o) for l in ('woodbox', 'army') for o in (False, True)]):
-    c = box(look, opened).resize((48 * 4, 60 * 4), Image.NEAREST)
-    prev.alpha_composite(c, (10 + j * 200, 16 * 6 * 2 + 30))
-prev.save('/tmp/items_preview.png')
-print('ok', len(ICONS), 'icons')
+print('ok', len(PAINTERS), 'icons')

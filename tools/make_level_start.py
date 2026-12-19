@@ -147,7 +147,7 @@ fill(world, W - 2, W - 1, 6, GROUND_TOP - 1, 'X')    # the hospital fence: solid
 FLOOR1, FLOOR2, FLOORB = GROUND_TOP * T, 16 * T, BASEMENT_FLOOR * T
 mid = lambda col: col * T + T // 2
 SPAWN = (mid(PORCH_CRATE + 1), FLOOR1)                  # on the porch, against the crate, by the door
-NOTE = (SPAWN[0] + 36, FLOOR1)                          # on the ground by her feet
+NOTE = (mid(PORCH_CRATE), FLOOR1)                       # pinned to the porch crate with her knife
 CAMERA = ((HX + 13) * T, FLOOR1)                        # the intro frames the whole house
 
 
@@ -265,7 +265,7 @@ def point(i, name, typ, xy, props=(), size=None):
 
 objects = [
     point(1, 'spawn', 'spawn', SPAWN, [('pose', 'wake')]),
-    point(2, 'note', 'note', NOTE, [('note', 'start'), ('side', 'outside')]),
+    point(2, 'note', 'note', NOTE, [('note', 'start'), ('side', 'outside'), ('look', 'knife'), ('gives', 'knife'), ('glint', 'wall:-8,-36')]),
     point(3, 'camera', 'camera', CAMERA),
     point(4, 'house', 'house', HOUSE[:2], size=HOUSE[2:]),
     point(5, 'door', 'door', (mid(DOOR), FLOOR1), [('glint', 'wall:16,-49')]),

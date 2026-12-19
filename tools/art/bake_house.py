@@ -1127,6 +1127,9 @@ interior_img = paint_rooms(dict(
     shelf=(min(c[0] for c in kit_shelf) * T - HX, (max(c[0] for c in kit_shelf) + 1) * T - HX, kit_shelf[0][1] * T - HY) if kit_shelf else None,
     partitions=partitions, roles=PAL))
 interior_img.save(out_dir / 'interior@2x.png')
+# a softly blurred copy: the game shows it in rooms that are dark or dim (Ваня: "чуть-чуть размытие")
+from PIL import ImageFilter  # noqa: E402
+interior_img.filter(ImageFilter.GaussianBlur(1.6)).save(out_dir / 'interior_blur@2x.png')
 (out_dir / 'interior.png').unlink(missing_ok=True)
 save_hd(fac, out_dir / 'facade.png')
 save_hd(lid, out_dir / 'hatch.png')

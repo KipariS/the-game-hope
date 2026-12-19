@@ -21563,7 +21563,7 @@
      "id": 2,
      "name": "note",
      "type": "note",
-     "x": 2292,
+     "x": 2224,
      "y": 704,
      "width": 0,
      "height": 0,
@@ -21580,6 +21580,21 @@
        "name": "side",
        "type": "string",
        "value": "outside"
+      },
+      {
+       "name": "look",
+       "type": "string",
+       "value": "knife"
+      },
+      {
+       "name": "gives",
+       "type": "string",
+       "value": "knife"
+      },
+      {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:-8,-36"
       }
      ]
     },
