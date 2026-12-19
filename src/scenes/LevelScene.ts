@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, UI_SCALE } from '../config';
 import { SceneLighting } from './art/lighting';
-import { addArt, addStrip, artHeight, loadArt, scrollStrip } from './art/hd';
+import { addArt, addArtTiles, addStrip, artHeight, density, loadArt, loadArtTiles, scrollStrip } from './art/hd';
 import { asBackdrop, installPixelView, viewLeft, type PixelView } from './pixelView';
 import { items, lootTables, note, t } from '../content';
 import heroParams from '../content/hero.json';
@@ -13,20 +13,22 @@ import { DEFAULT_SEARCH_TIME, LootState, type Container, type LootSaveData } fro
 import type { Inventory } from '../core/inventory';
 import { LevelSave, type HeroSpot, type WorldState } from './LevelSave';
 import startLevel from '../assets/levels/start.json';
-import worldUrl from '../assets/levels/start/world.png';
 import skyUrl from '../assets/levels/start/sky@2x.png';
 import cityFarUrl from '../assets/levels/start/city_far@2x.png';
 import cityNearUrl from '../assets/levels/start/city_near@2x.png';
 import interiorUrl from '../assets/levels/start/interior@2x.png';
+import interiorBlurUrl from '../assets/levels/start/interior_blur@2x.png';
 import facadeUrl from '../assets/levels/start/facade@2x.png';
 import basementUrl from '../assets/levels/start/basement@2x.png';
 import hatchUrl from '../assets/levels/start/hatch@2x.png';
 import yardUrl from '../assets/levels/start/yard@2x.png';
-import roadUrl from '../assets/levels/start/road.png';
 import shovelUrl from '../assets/sprites/props/shovel_stuck.png';
 import ashUrl from '../assets/sprites/props/ash_heap.png';
 import heartsUrl from '../assets/sprites/props/hearts_9x8.png';
 import pipeSwingUrl from '../assets/sprites/props/pipe_swing.png';
+import knifeHandUrl from '../assets/sprites/props/knife_hand@2x.png';
+import noteKnifeUrl from '../assets/sprites/props/note_knife@2x.png';
+import noteFallenUrl from '../assets/sprites/props/note_fallen@2x.png';
 import dogParams from '../content/dog.json';
 import healthParams from '../content/health.json';
 import { Health } from '../core/health';
@@ -46,6 +48,9 @@ import { cleanDogName, withDogName } from '../core/dogName';
 import type { Accent } from './ui/pixelUi';
 
 // Crate sprites: src/assets/sprites/containers/<look>_closed.png and <look>_open.png (tools/art/make_items.py).
+// The level's ground and walls, and the road, as 2× columns (tools/art/bake_level.py, bake_road.py).
+const worldUrls = import.meta.glob('../assets/levels/start/world@2x-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const roadUrls = import.meta.glob('../assets/levels/start/road@2x-*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const crateUrls = import.meta.glob('../assets/sprites/containers/*.png', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 
 const FONT = 'monospace';
@@ -72,7 +77,15 @@ const COVER_COLOR = 0x140c12;
 /** Draw order. The facade hides the cutaway while she is outside. */
 const DEPTH = { yard: 0.5, interior: 1, insideThings: 2, covers: 3, facade: 4, outsideThings: 4.5, dog: 4.6, hero: 5 } as const;
 /** Her blows: the pipe (if she carries one) hurts the dog; without it a kick only pushes it back. */
-const ATTACK = { pipe: { item: 'scrap_pipe', reach: 46, damage: 1 }, kick: { reach: 30, damage: 0 }, cooldown: 0.45, hitAt: 0.09 } as const;
+const ATTACK = {
+  pipe: { item: 'scrap_pipe', reach: 46, damage: 1 },
+  /** her first weapon: the knife the note by the door was pinned with (shorter than the pipe) */
+  knife: { item: 'knife', reach: 36, damage: 1 },
+  kick: { reach: 30, damage: 0 },
+  cooldown: 0.45,
+  hitAt: 0.09,
+} as const;
+type Weapon = 'pipe' | 'knife' | 'kick';
 /** After a bite: she is thrown back and cannot steer for a moment. */
 const HURT = { knockX: 240, knockY: -300, stun: 0.3, fx: 0.45 } as const;
 /** A fireplace or stove: choked with ash (needs a tool), cold (ready to light) or burning. */
@@ -100,6 +113,8 @@ interface Usable {
   container?: Container;
   /** A fireplace / stove: its state, the flames and the ash heap in front of a choked one. */
   hearth?: { state: HearthState; fire?: Fire; ash?: Phaser.GameObjects.Image };
+  /** A note with `gives`: the thing pinned with it (the knife) has been taken. */
+  gifted?: boolean;
 }
 type UsableKind = 'note' | 'door' | 'inspect' | 'pickup' | 'hatch' | 'container' | 'hearth';
 const USABLE_KINDS: readonly string[] = ['note', 'door', 'inspect', 'pickup', 'hatch', 'container', 'hearth'];
@@ -149,6 +164,8 @@ export class LevelScene extends Phaser.Scene {
     rooms: Rooms;
     facade: Phaser.GameObjects.Image;
     covers: Map<string, Phaser.GameObjects.Rectangle>;
+    /** Blurred copies of the rooms, faded in with their covers (see syncBlurs). */
+    blurs: Map<string, Phaser.GameObjects.Image>;
     /** The basement under the house: shown inside once the hatch is open. */
     basement?: { area: Rect; image: Phaser.GameObjects.Image; covers: Phaser.GameObjects.Rectangle[] };
     /** Collisions inside with the hatch shut (a solid floor tile over the ladder down). */
@@ -168,10 +185,15 @@ export class LevelScene extends Phaser.Scene {
   private healthHud!: HealthHud;
   /** Seconds left of being thrown back after a bite (no steering). */
   private hurtTime = 0;
+  /** How many columns the 2× pictures of the level and of the road are cut into. */
+  private worldPieces = 0;
+  private roadPieces = 0;
   /** Seconds left of the hit look: a warm red tint and a squash that ease out (the screen stays still). */
   private hurtFx = 0;
-  /** Her swing: time since it started (the blow lands at ATTACK.hitAt), and the pipe in her hand. */
-  private attack?: { time: number; pipe?: Phaser.GameObjects.Image; landed: boolean };
+  /** Her swing: time since it started (the blow lands at ATTACK.hitAt), and the pipe or knife in her hand. */
+  private attack?: { time: number; weapon: Weapon; held?: Phaser.GameObjects.Image; landed: boolean };
+  /** The note being read gives something when it is closed (the knife by the door). */
+  private noteGift?: Usable;
   private attackCooldown = 0;
   private dogs: DogActor[] = [];
   private smoke?: ChimneySmoke;
@@ -189,22 +211,26 @@ export class LevelScene extends Phaser.Scene {
   }
 
   preload(): void {
-    this.load.image('level-world', worldUrl);
+    this.worldPieces = loadArtTiles(this, 'level-world', worldUrls);
     loadArt(this, 'level-sky', skyUrl);
     for (const l of PARALLAX) loadArt(this, l.key, l.url);
     loadArt(this, 'level-interior', interiorUrl);
+    loadArt(this, 'level-interior-blur', interiorBlurUrl);
     loadArt(this, 'level-facade', facadeUrl);
     loadArt(this, 'level-basement', basementUrl);
     loadArt(this, 'hatch-lid', hatchUrl);
     loadArt(this, 'level-yard', yardUrl);
-    this.load.image('level-road', roadUrl);
+    this.roadPieces = loadArtTiles(this, 'level-road', roadUrls);
     this.load.image('prop-shovel', shovelUrl);
     this.load.image('prop-ash', ashUrl);
     this.load.image('prop-pipe', pipeSwingUrl);
+    loadArt(this, 'prop-knife', knifeHandUrl);
+    loadArt(this, 'note-knife', noteKnifeUrl);
+    loadArt(this, 'note-fallen', noteFallenUrl);
     this.load.spritesheet(HEARTS_TEXTURE, heartsUrl, { frameWidth: 9, frameHeight: 8 });
     preloadFire(this);
     preloadDog(this);
-    for (const [path, url] of Object.entries(crateUrls)) this.load.image('crate-' + path.split('/').pop()!.replace('.png', ''), url);
+    for (const [path, url] of Object.entries(crateUrls)) loadArt(this, 'crate-' + path.split('/').pop()!.replace(/(@\dx)?\.png$/, ''), url);
     preloadItemIcons(this);
     preloadHeroine(this);
   }
@@ -244,13 +270,13 @@ export class LevelScene extends Phaser.Scene {
       const sprite = asBackdrop(addStrip(this, 0, GAME_HEIGHT - SKYLINE_LIFT - h, GAME_WIDTH, l.key).setOrigin(0).setScrollFactor(0));
       return { sprite, factor: l.factor };
     });
-    this.add.image(0, 0, 'level-world').setOrigin(0);
+    addArtTiles(this, 0, 0, 'level-world', this.worldPieces);
     // the yard by the house (fence, tree, doghouse...), painted by tools/art/bake_yard.py over the `yard` rectangle
     const yard = level.objects.find((o) => o.type === 'yard');
     if (yard) addArt(this, yard.x, yard.y, 'level-yard').setOrigin(0).setDepth(DEPTH.yard);
     // the road to the hospital right of the house (car, bus stop, ambulance, the gate), tools/art/bake_road.py
     const road = level.objects.find((o) => o.type === 'road');
-    if (road) this.add.image(road.x, road.y, 'level-road').setOrigin(0).setDepth(DEPTH.yard);
+    if (road) addArtTiles(this, road.x, road.y, 'level-road', this.roadPieces).forEach((i) => i.setDepth(DEPTH.yard));
     this.addHouse(level);
     const chimney = level.objects.find((o) => o.type === 'chimney');
     this.smoke = chimney ? new ChimneySmoke(this, chimney.x, chimney.y, DEPTH.facade + 0.1) : undefined;
@@ -348,6 +374,19 @@ export class LevelScene extends Phaser.Scene {
     const covers = new Map(
       list.map((r) => [r.id, this.add.rectangle(r.x, r.y, r.width, r.height, COVER_COLOR).setOrigin(0).setDepth(DEPTH.covers)]),
     );
+    // Dark and dim rooms are seen a little out of focus: a blurred copy of the room under its cover, as
+    // opaque as the cover is dark (lit room: none). Basement rooms keep their own picture, without it.
+    const d = density(this, 'level-interior-blur');
+    const blurs = new Map(
+      list
+        .filter((r) => rectContains(area, r.x + 1, r.y + 1))
+        .map((r) => {
+          const img = addArt(this, area.x, area.y, 'level-interior-blur').setOrigin(0).setDepth(DEPTH.interior + 0.5);
+          img.setCrop((r.x - area.x) * d, (r.y - area.y) * d, r.width * d, r.height * d);
+          this.lighting.lit(img);
+          return [r.id, img] as const;
+        }),
+    );
     const facade = addArt(this, area.x, area.y, 'level-facade').setOrigin(0).setDepth(DEPTH.facade);
     // The hatch: shut, its floor tile is solid; open, the ladder under it leads down to the basement.
     const hatch = level.objects.find((o) => o.type === 'hatch');
@@ -364,7 +403,7 @@ export class LevelScene extends Phaser.Scene {
       const below = list.filter((r) => rectContains(b, r.x + 1, r.y + 1)).map((r) => covers.get(r.id)!.setVisible(false));
       basement = { area: b, image, covers: below };
     }
-    this.house = { area, grid, rooms: new Rooms(list), facade, covers, basement, lockedGrid };
+    this.house = { area, grid, rooms: new Rooms(list), facade, covers, blurs, basement, lockedGrid };
   }
 
   /** The basement is seen from inside the house once the hatch is open; from the street it is just earth. */
@@ -383,7 +422,7 @@ export class LevelScene extends Phaser.Scene {
       for (const [id, cover] of house.covers) {
         if (!b.covers.includes(cover)) continue;
         const alpha = COVER_ALPHA[house.rooms.look(id)];
-        cover.setVisible(true).setAlpha(instant ? alpha : 0);
+        cover.setVisible(true).setAlpha(instant ? alpha : 0).setData('fadeTo', alpha);
         if (!instant) this.tweens.add({ targets: cover, alpha, duration: 500 });
       }
     } else if (instant) {
@@ -432,7 +471,12 @@ export class LevelScene extends Phaser.Scene {
       const side = kind === 'door' ? 'both' : obj.props.side === 'inside' ? 'inside' : 'outside';
       const depth = side === 'outside' ? DEPTH.outsideThings : DEPTH.insideThings;
       const u: Usable = { obj, kind, side, used: false, inBasement: !!basement && rectContains(basement, obj.x, obj.y - 1) };
-      if (kind === 'note') u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), 'note').setOrigin(0.5, 1).setDepth(depth);
+      if (kind === 'note') {
+        // the note by the door is pinned to the porch crate with a knife (`look`); others lie on the floor
+        u.sprite = (obj.props.look === 'knife' ? addArt(this, Math.round(obj.x), Math.round(obj.y), 'note-knife') : this.add.image(Math.round(obj.x), Math.round(obj.y), 'note'))
+          .setOrigin(0.5, 1)
+          .setDepth(depth);
+      }
       if (kind === 'pickup') {
         // the key lies on the ground; other things have their own sprite (`look`: the shovel stuck in the garden bed)
         const tex = obj.props.look && this.textures.exists('prop-' + obj.props.look) ? 'prop-' + obj.props.look : 'key';
@@ -443,7 +487,7 @@ export class LevelScene extends Phaser.Scene {
         u.container = this.loot.containers.add(obj.name, table);
         // `painted`: the car's trunk and the ambulance are part of the road picture, no crate sprite
         if (obj.props.painted !== 'yes') {
-          u.sprite = this.add.image(Math.round(obj.x), Math.round(obj.y), this.crateTexture(obj, false)).setOrigin(0.5, 1).setDepth(depth);
+          u.sprite = addArt(this, Math.round(obj.x), Math.round(obj.y), this.crateTexture(obj, false)).setOrigin(0.5, 1).setDepth(depth);
         }
       }
       if (kind === 'hearth') u.hearth = this.makeHearth(obj, depth);
@@ -506,7 +550,10 @@ export class LevelScene extends Phaser.Scene {
     const u = this.near;
     if (this.mode !== 'play' || !u) return;
     u.used = true; // its sparkle stops: she has seen it
-    if (u.kind === 'note') this.openNote(u.obj);
+    if (u.kind === 'note') {
+      if (u.obj.props.gives && !u.gifted) this.noteGift = u;
+      this.openNote(u.obj);
+    }
     else if (u.kind === 'door') this.setInside(!this.inside);
     else if (u.kind === 'pickup') this.pickUp(u);
     else if (u.kind === 'hatch') this.tryHatch(u);
@@ -665,7 +712,7 @@ export class LevelScene extends Phaser.Scene {
     const sprite = u.sprite;
     if (sprite) {
       sprite.setTexture(this.crateTexture(u.obj, true));
-      this.tweens.add({ targets: sprite, scaleY: 1.06, duration: 80, yoyo: true });
+      this.tweens.add({ targets: sprite, scaleY: sprite.scaleY * 1.06, duration: 80, yoyo: true });
     }
     services.analytics.track('crate_searched', { crate: u.obj.name, items: u.container!.inventory.toJSON().slots.filter(Boolean) });
     this.mode = 'inventory'; // nothing moves during the short pause before the window opens
@@ -920,10 +967,15 @@ export class LevelScene extends Phaser.Scene {
   private startAttack(): void {
     if (this.attack || this.attackCooldown > 0 || this.hero.climbing || this.hero.crouching) return;
     this.attackCooldown = ATTACK.cooldown;
-    const withPipe = this.loot.bag.has(ATTACK.pipe.item);
-    const pipe = withPipe ? this.add.image(0, 0, 'prop-pipe').setOrigin(0.1, 0.5).setDepth(DEPTH.hero + 0.1) : undefined;
-    this.attack = { time: 0, pipe, landed: false };
-    this.placePipe();
+    // the pipe hits harder from further away; the knife is better than a kick
+    const weapon: Weapon = this.loot.bag.has(ATTACK.pipe.item) ? 'pipe' : this.loot.bag.has(ATTACK.knife.item) ? 'knife' : 'kick';
+    const held =
+      weapon === 'pipe' ? this.add.image(0, 0, 'prop-pipe')
+      : weapon === 'knife' ? addArt(this, 0, 0, 'prop-knife')
+      : undefined;
+    held?.setDepth(DEPTH.hero + 0.1);
+    this.attack = { time: 0, weapon, held, landed: false };
+    this.placeWeapon();
   }
 
   private updateAttack(dt: number): void {
@@ -931,10 +983,10 @@ export class LevelScene extends Phaser.Scene {
     const a = this.attack;
     if (!a) return;
     a.time += dt;
-    this.placePipe();
+    this.placeWeapon();
     if (!a.landed && a.time >= ATTACK.hitAt) {
       a.landed = true;
-      const blow = a.pipe ? ATTACK.pipe : ATTACK.kick;
+      const blow = ATTACK[a.weapon];
       const f = this.hero.facing;
       const reachX = this.hero.centerX + f * blow.reach;
       for (const d of this.dogs) {
@@ -943,27 +995,35 @@ export class LevelScene extends Phaser.Scene {
         const inFront = f > 0 ? dog.x < reachX && dog.x + dog.params.width > this.hero.centerX - 4 : dog.x + dog.params.width > reachX && dog.x < this.hero.centerX + 4;
         const level = dog.y < this.hero.bottom && dog.bottom > this.hero.bottom - this.hero.params.height;
         if (inFront && level && dog.hit(blow.damage, f)) {
-          services.analytics.track('dog_hit', { weapon: a.pipe ? 'pipe' : 'kick', hp: dog.hp });
+          services.analytics.track('dog_hit', { weapon: a.weapon, hp: dog.hp });
         }
       }
     }
     if (a.time >= 0.22) this.endAttack();
   }
 
-  /** The pipe swings from over her shoulder down in front of her. */
-  private placePipe(): void {
+  /** The pipe swings from over her shoulder down in front of her; the knife is a quick low stab forward. */
+  private placeWeapon(): void {
     const a = this.attack;
-    if (!a?.pipe) return;
+    if (!a?.held) return;
     const f = this.hero.facing;
+    if (a.weapon === 'knife') {
+      // out and back: the arm reaches furthest as the blow lands
+      const k = Math.sin(Math.min(1, a.time / 0.22) * Math.PI);
+      a.held.setPosition(Math.round(this.hero.centerX + f * (4 + 14 * k)), Math.round(this.hero.bottom - 32 + 2 * k));
+      a.held.setFlipX(f < 0).setOrigin(f > 0 ? 0.15 : 0.85, 0.5);
+      a.held.setAngle(f * (12 - 14 * k));
+      return;
+    }
     const k = Math.min(1, a.time / 0.16);
     const angle = -110 + 140 * k; // degrees, for facing right
-    a.pipe.setPosition(Math.round(this.hero.centerX + f * 6), Math.round(this.hero.bottom - 38));
-    a.pipe.setFlipX(f < 0).setOrigin(f > 0 ? 0.1 : 0.9, 0.5);
-    a.pipe.setAngle(f > 0 ? angle : -angle);
+    a.held.setPosition(Math.round(this.hero.centerX + f * 6), Math.round(this.hero.bottom - 38));
+    a.held.setFlipX(f < 0).setOrigin(f > 0 ? 0.1 : 0.9, 0.5);
+    a.held.setAngle(f > 0 ? angle : -angle);
   }
 
   private endAttack(): void {
-    this.attack?.pipe?.destroy();
+    this.attack?.held?.destroy();
     this.attack = undefined;
   }
 
@@ -1001,8 +1061,25 @@ export class LevelScene extends Phaser.Scene {
     if (!inside) house.rooms.leave();
     this.updateRooms(instant);
     this.hatchLid?.setVisible(inside && !this.hatchOpen).setAlpha(1);
+    // things in the street in front of the house (the note on the porch crate) fade out with the facade
+    for (const u of this.usables) {
+      if (u.side !== 'outside' || !u.sprite || !rectContains(house.area, u.obj.x, u.obj.y - 1)) continue;
+      this.tweens.killTweensOf(u.sprite);
+      if (instant) u.sprite.setAlpha(inside ? 0 : 1);
+      else this.tweens.add({ targets: u.sprite, alpha: inside ? 0 : 1, duration: 350, ease: 'Sine.easeInOut' });
+    }
     this.showBasement(instant);
     services.analytics.track(inside ? 'house_enter' : 'house_exit', { level: 'start' });
+  }
+
+  /** Each room's blur follows its cover: none in the lit room, full in dim and dark ones. */
+  private syncBlurs(): void {
+    const house = this.house;
+    if (!house) return;
+    for (const [id, blur] of house.blurs) {
+      const cover = house.covers.get(id)!;
+      blur.setVisible(cover.visible && cover.alpha > 0.01).setAlpha(Math.min(1, cover.alpha / COVER_ALPHA.seen));
+    }
   }
 
   /** Lifts the cover of the room she is in; the room she left gets dim. Shows the room's name when she walks in. */
@@ -1013,8 +1090,11 @@ export class LevelScene extends Phaser.Scene {
     if (!entered && !instant && this.inside) return;
     for (const [id, cover] of house.covers) {
       const alpha = COVER_ALPHA[house.rooms.look(id)];
-      if (cover.alpha === alpha) continue;
+      // already there or already on its way: this runs every frame while she is outside, and restarting the
+      // fade each frame kept the rooms from ever changing (re-entering showed her room dark)
+      if (cover.alpha === alpha || cover.getData('fadeTo') === alpha) continue;
       this.tweens.killTweensOf(cover);
+      cover.setData('fadeTo', alpha);
       if (instant) cover.setAlpha(alpha);
       else this.tweens.add({ targets: cover, alpha, duration: 300, ease: 'Sine.easeOut' });
     }
@@ -1092,6 +1172,29 @@ export class LevelScene extends Phaser.Scene {
     this.tweens.add({ targets: panel, alpha: 0, duration: 150, onComplete: () => panel.destroy() });
     // Back to play on the next frame, so the same key press does not open the note again.
     this.time.delayedCall(0, () => (this.mode = 'play'));
+    const gift = this.noteGift;
+    this.noteGift = undefined;
+    if (gift) this.takeNoteGift(gift);
+  }
+
+  /** Read, she pulls the knife out of the crate: her first weapon. The sheet slides down to the floor. */
+  private takeNoteGift(u: Usable): void {
+    const item = u.obj.props.gives ?? '';
+    if (this.loot.bag.add(item, 1) > 0) {
+      u.used = false; // keeps glinting: the knife is still there
+      this.say(t('inv.full'), u.obj, 'warn');
+      return;
+    }
+    u.gifted = true;
+    const sprite = u.sprite;
+    if (sprite) {
+      sprite.setTexture('note-fallen');
+      this.tweens.add({ targets: sprite, y: { from: sprite.y - 6, to: sprite.y }, duration: 260, ease: 'Bounce.easeOut' });
+    }
+    this.hud.toast(item, 1);
+    this.say(t('pickup.' + item), u.obj, 'item');
+    services.analytics.track('item_pickup', { item });
+    this.saver.save(true);
   }
 
   update(_time: number, deltaMs: number): void {
@@ -1172,6 +1275,7 @@ export class LevelScene extends Phaser.Scene {
     this.drawHurt(dt);
     this.saver.update(deltaMs / 1000);
     this.updateRooms();
+    this.syncBlurs();
     this.updatePrompt();
     this.prompt.update(deltaMs / 1000);
     this.updateSparkles(deltaMs / 1000);
@@ -1315,7 +1419,8 @@ export class LevelScene extends Phaser.Scene {
     return {
       hero: spot,
       hatchOpen: this.hatchOpen,
-      used: this.usables.filter((u) => u.used).map(usableId),
+      // a note whose knife was taken is saved as `gift:note:<name>` next to the things used
+      used: [...this.usables.filter((u) => u.used).map(usableId), ...this.usables.filter((u) => u.gifted).map((u) => 'gift:' + usableId(u))],
       rooms: this.house?.rooms.visitedIds ?? [],
       hearths: Object.fromEntries(this.usables.filter((u) => u.hearth).map((u) => [u.obj.name, u.hearth!.state])),
       hp: this.health.hp,
@@ -1341,9 +1446,14 @@ export class LevelScene extends Phaser.Scene {
     const used = new Set(w.used);
     this.hatchOpen = w.hatchOpen;
     for (const u of this.usables) {
+      if (used.has('gift:' + usableId(u))) {
+        u.gifted = true;
+        u.sprite?.setTexture('note-fallen');
+      }
       const done = used.has(usableId(u)) || (u.kind === 'hatch' && w.hatchOpen);
       if (!done) continue;
-      u.used = true;
+      // read before the knife was taken (an older save): it still glints, the knife is still in the crate
+      u.used = !(u.obj.props.gives && !u.gifted);
       if (u.kind === 'pickup' || u.kind === 'hatch') {
         u.sprite?.destroy();
         u.sprite = undefined;

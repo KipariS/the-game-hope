@@ -13,5 +13,6 @@
   { "id": "valuable_can", "name": "Консервы", "category": "valuable", "maxStack": 5, "desc": "Банка тушёнки. Срок годности стёрся." },
   { "id": "valuable_matches", "name": "Спички", "category": "valuable", "maxStack": 5, "desc": "Коробок спичек. Сухие. Хватит, чтобы разжечь камин." },
   { "id": "basement_key", "name": "Ключ от подвала", "category": "quest", "maxStack": 1, "desc": "Маленький ключ в синей изоленте. Мы прятали его в трубе." },
-  { "id": "shovel", "name": "Лопата", "category": "quest", "maxStack": 1, "tool": true, "desc": "Папина штыковая лопата, черенок отполирован ладонями. Вычистить печь, откопать что-нибудь..." }
+  { "id": "shovel", "name": "Лопата", "category": "quest", "maxStack": 1, "tool": true, "desc": "Папина штыковая лопата, черенок отполирован ладонями. Вычистить печь, откопать что-нибудь..." },
+  { "id": "knife", "name": "Кухонный нож", "category": "quest", "maxStack": 1, "tool": true, "desc": "Мамин нож. Им я приколола записку. Короткий, но лучше, чем ничего." }
 ]

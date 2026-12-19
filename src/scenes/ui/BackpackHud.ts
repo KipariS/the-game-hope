@@ -3,7 +3,7 @@
 import Phaser from 'phaser';
 import { itemDef } from '../../content';
 import type { Inventory } from '../../core/inventory';
-import { iconFrame, ITEMS_TEXTURE } from './InventoryPanel';
+import { ICON_DENSITY, iconFrame, ITEMS_TEXTURE } from './InventoryPanel';
 import { drawFrame, P, UI, UI_FONT } from './pixelUi';
 
 const X = 24;
@@ -22,7 +22,7 @@ export class BackpackHud {
 
   constructor(private readonly scene: Phaser.Scene, private readonly bag: Inventory, onOpen: () => void) {
     const g = scene.add.graphics();
-    this.icon = scene.add.image(PAD + 2, PAD + 2, ITEMS_TEXTURE, iconFrame('backpack')).setOrigin(0).setScale(3);
+    this.icon = scene.add.image(PAD + 2, PAD + 2, ITEMS_TEXTURE, iconFrame('backpack')).setOrigin(0).setScale(3 / ICON_DENSITY);
     this.label = scene.add.text(0, 0, '', { fontFamily: UI_FONT, fontSize: '16px', color: UI.text });
     const w = PAD * 2 + 48 + 3 * P + 5 * 16;
     this.plateH = PAD * 2 + 48 + 4;
@@ -71,7 +71,7 @@ export class BackpackHud {
     g.fillStyle(UI.outline, 1).fillRect(PAD, PAD, slot, slot);
     g.fillStyle(0x2a1a1e, 1).fillRect(PAD + P, PAD + P, slot - 2 * P, slot - 2 * P);
     g.fillStyle(UI.band, 1).fillRect(PAD + P, PAD + slot - 2 * P, slot - 2 * P, P);
-    const icon = scene.add.image(PAD + slot / 2, PAD + slot / 2, ITEMS_TEXTURE, iconFrame(itemId)).setScale(2);
+    const icon = scene.add.image(PAD + slot / 2, PAD + slot / 2, ITEMS_TEXTURE, iconFrame(itemId)).setScale(2 / ICON_DENSITY);
     plus.setPosition(PAD + slot + 3 * P, h / 2 - 8 + 1);
     name.setPosition(plus.x + plus.width + 2 * P, h / 2 - 8 + 1);
     const parts: Phaser.GameObjects.GameObject[] = [g, icon, plus, name];
@@ -88,7 +88,7 @@ export class BackpackHud {
     this.cards.unshift(card);
     this.layout();
     scene.tweens.add({ targets: card, x: X, alpha: 1, duration: 320, ease: 'Back.easeOut' });
-    scene.tweens.add({ targets: icon, scale: 2.6, duration: 120, delay: 200, yoyo: true });
+    scene.tweens.add({ targets: icon, scale: 2.6 / ICON_DENSITY, duration: 120, delay: 200, yoyo: true });
     scene.tweens.add({
       targets: card,
       alpha: 0,

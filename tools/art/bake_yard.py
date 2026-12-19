@@ -14,6 +14,8 @@ Light comes from the sunset on the left: left edges are lit, right edges are in 
 Each object is drawn on its own layer and gets the 1 px dark outline of the house style.
 """
 import json
+
+import numpy as np
 import math
 import random
 import sys
@@ -323,21 +325,9 @@ hang(ax + 40, 52, 46, ('#efe6d6', '#c0a0b8', '#efe6d6', '#d8c0cc'), stripe=6)   
 hang(ax + 112, 16, 18, ('#8ea8c8', '#7088a8'))                                      # a child's shirt
 hang(ax + 136, 6, 10, ('#d0603e',))                                                 # one sock
 
-# ---------------------------------------------------------------- a child's bike leaning on the fence, flat tyres
-bike = Layer()
+# ---------------------------------------------------------------- a child's bike leaning on the fence
+# drawn natively at 2× after the save (see bike2x below): only its spot is kept here
 bkx = post_x + 26
-for cx in (bkx, bkx + 34):
-    for a in range(0, 360, 4):
-        r = 12
-        bike.put(cx + round(math.cos(math.radians(a)) * r), G - 13 + round(math.sin(math.radians(a)) * r * (0.85 if a < 180 else 1)), 'bg_s')
-    bike.put(cx, G - 13, 'metal_s')
-frame = [(bkx, G - 13), (bkx + 14, G - 14), (bkx + 34, G - 13), (bkx + 30, G - 30), (bkx + 12, G - 28), (bkx + 14, G - 14)]
-bike.line(frame, '#5b6f8c', 2)
-bike.line([(bkx + 12, G - 28), (bkx + 10, G - 34)], 'metal_s', 2)
-bike.rect(bkx + 6, G - 36, bkx + 14, G - 34, 'bg_s')              # saddle
-bike.line([(bkx + 30, G - 30), (bkx + 28, G - 38), (bkx + 34, G - 40)], 'metal', 2)   # handlebar
-bike.put(bkx + 20, G - 24, 'rust'); bike.put(bkx + 24, G - 27, 'rust')
-bike.done()
 
 # ---------------------------------------------------------------- drainpipe down the house corner into the barrel
 pipe = Layer()
@@ -376,4 +366,64 @@ stones.done()
 
 out = ROOT / f'src/assets/levels/{LEVEL}/yard.png'
 save_hd(img, out)   # yard@2x.png: 2 px per world unit with half-pixel detail (hd2x.py)
+
+
+def bike2x(path):
+    """The child's bike, painted natively at 2× over the yard: knee-high to Нора, 16" wheels with spokes and soft
+    tyres, a faded blue frame with a rusty chain guard, a wicker basket with a plastic flower, grip streamers."""
+    from interior2x import Room, tone, setup
+    from palette import PAL
+    setup(PAL)
+    R = Room(YW, YH, lambda x, y: False)
+    r, cy = 8.5, G - 8.5
+    rx, fx = bkx + 4, bkx + 34                      # rear and front wheel centres
+    R.shade(rx - 10, G - 1, fx + 10, G + 0.5, 0.35, soft=3)
+    for cx in (rx, fx):
+        for k in range(16):                         # spokes
+            a = k * math.pi / 8
+            R.line([(cx, cy), (cx + math.cos(a) * (r - 2), cy + math.sin(a) * (r - 2))], '#b8b2a4')
+        R.d.ellipse(((cx - r) * 2, (cy - r) * 2, (cx + r) * 2, (cy + r) * 2), outline=(46, 36, 40, 255), width=4)   # tyre
+        R.d.ellipse(((cx - r + 0.5) * 2, (cy - r + 0.5) * 2, (cx + r - 0.5) * 2, (cy + r - 0.5) * 2), outline=(74, 60, 62, 255), width=1)
+        R.d.ellipse(((cx - r + 2) * 2, (cy - r + 2) * 2, (cx + r - 2) * 2, (cy + r - 2) * 2), outline=(196, 190, 176, 255), width=2)   # rim
+        R.ellipse(cx - 1.2, cy - 1.2, cx + 1.2, cy + 1.2, '#a19a88', '#4a3a36')                               # hub
+        R.d.arc(((cx - r - 1.5) * 2, (cy - r - 1.5) * 2, (cx + r + 1.5) * 2, (cy + r + 1.5) * 2), 200, 330, fill=(91, 111, 140, 255), width=2)   # mudguard
+    blue, blue_h, blue_s = '#5b7fa8', '#8fb0d0', '#3e5878'
+    bb = (bkx + 17, cy + 1)                         # bottom bracket
+    seat = (bkx + 12, G - 22)
+    head = (fx - 4, G - 21)
+
+    def tube(p, q, w=3):
+        R.line([p, q], blue_s, width=w + 2)
+        R.line([p, q], blue, width=w)
+        R.line([(p[0], p[1] - 0.5), (q[0], q[1] - 0.5)], blue_h, width=1)
+    tube((rx, cy), bb); tube((rx, cy), seat); tube(seat, bb); tube(bb, head); tube(seat, (head[0], head[1] + 2))
+    tube(head, (fx, cy), w=2)
+    R.line([seat, (seat[0] - 1, seat[1] - 5)], '#a19a88', width=2)                       # seat post
+    R.poly([(seat[0] - 6, seat[1] - 6), (seat[0] + 4, seat[1] - 7), (seat[0] + 3, seat[1] - 4.5), (seat[0] - 5, seat[1] - 4)], '#3a2a2a', '#24161a')
+    R.line([(seat[0] - 5, seat[1] - 6.5), (seat[0] + 3, seat[1] - 7)], '#6e5850')
+    R.line([head, (head[0] - 1, head[1] - 6), (head[0] - 5, head[1] - 7)], '#a19a88', width=2)   # stem, bars
+    R.line([(head[0] - 1, head[1] - 6), (head[0] + 3, head[1] - 8)], '#a19a88', width=2)
+    R.block(head[0] - 7, head[1] - 8, head[0] - 4, head[1] - 6, '#d0603e')            # grip
+    for k, c in enumerate(('#f0e2b0', '#d0603e', '#8ea8c8')):                         # streamers in the wind
+        R.line([(head[0] - 7, head[1] - 7), (head[0] - 11 - k, head[1] - 4 + k * 1.5)], c)
+    bx0 = head[0] + 1                                                                   # wicker basket
+    R.block(bx0, head[1] - 9, bx0 + 9, head[1] - 2, '#c8a060')
+    for k in np.arange(bx0 + 1, bx0 + 9, 1.5):
+        R.rect(k, head[1] - 9, k + 0.5, head[1] - 2, '#8a6a3c')
+    for k in np.arange(head[1] - 8, head[1] - 2, 1.5):
+        R.rect(bx0, k, bx0 + 9, k + 0.5, '#e0bc7c')
+    R.line([(bx0 + 4, head[1] - 9), (bx0 + 5, head[1] - 14)], '#5b8f5b')            # plastic flower
+    R.ellipse(bx0 + 3, head[1] - 16, bx0 + 7.5, head[1] - 12, '#e8a0a8', '#a05060'); R.px(bx0 + 5.2, head[1] - 14, '#f6c66b')
+    R.poly([(bb[0] - 8, bb[1] - 2), (bb[0] + 3, bb[1] - 3), (bb[0] + 3, bb[1] + 1.5), (bb[0] - 8, bb[1] + 0.5)], '#8a7a6a', '#4a3a36')  # chain guard
+    R.ellipse(bb[0] - 2.5, bb[1] - 2.5, bb[0] + 2.5, bb[1] + 2.5, '#a19a88', '#4a3a36')
+    R.line([bb, (bb[0] + 3, bb[1] + 5)], '#6e5850', width=2); R.block(bb[0] + 1.5, bb[1] + 5, bb[0] + 5.5, bb[1] + 6.5, '#3a2a2a')   # crank, pedal
+    for (x, y) in ((bkx + 20, cy - 6), (bkx + 24, cy - 10), (rx + 3, cy - 3), (head[0] - 2, head[1] + 3)):
+        R.ellipse(x - 0.8, y - 0.6, x + 0.8, y + 0.6, '#b8642e')                        # rust
+    R.line([(bkx + 12, cy + 2), (bkx + 9, G)], '#6e5850', width=2)                       # kickstand
+    yard_img = Image.open(path).convert('RGBA')
+    yard_img.alpha_composite(R.img)
+    yard_img.save(path)
+
+
+bike2x(out.with_name('yard@2x.png'))
 print(f'baked {LEVEL} yard: {YW}x{YH} at ({YX}, {YY})')

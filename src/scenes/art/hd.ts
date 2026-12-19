@@ -49,3 +49,27 @@ export function artHeight(scene: Phaser.Scene, key: string): number {
 export function scrollStrip(strip: Phaser.GameObjects.TileSprite, units: number): void {
   strip.tilePositionX = Math.round(units / strip.scaleX);
 }
+
+/**
+ * A picture cut into columns (`name@2x-0.png`, `name@2x-1.png`, ...: a long 2× level is wider than the textures
+ * many GPUs accept, see tools/art/hd2x.py). `urls` maps file paths to URLs (an `import.meta.glob`); the pieces load
+ * as `key-0`, `key-1`, ... Returns how many there are.
+ */
+export function loadArtTiles(scene: Phaser.Scene, key: string, urls: Record<string, string>): number {
+  const pieces = Object.entries(urls)
+    .map(([path, url]) => ({ i: Number(/-(\d+)\.png$/.exec(path)?.[1] ?? 0), url }))
+    .sort((a, b) => a.i - b.i);
+  pieces.forEach((p, i) => loadArt(scene, `${key}-${i}`, p.url));
+  return pieces.length;
+}
+
+/** Places the pieces loaded by `loadArtTiles` side by side from (x, y) (top-left origin). */
+export function addArtTiles(scene: Phaser.Scene, x: number, y: number, key: string, count: number): Phaser.GameObjects.Image[] {
+  const out: Phaser.GameObjects.Image[] = [];
+  for (let i = 0; i < count; i++) {
+    const img = addArt(scene, x, y, `${key}-${i}`).setOrigin(0);
+    x += img.displayWidth;
+    out.push(img);
+  }
+  return out;
+}

@@ -4,7 +4,7 @@ the hospital behind a chain-link fence with a locked gate.
 
 Run:  python3 tools/art/bake_road.py [level-name]      (default: start; after make_level_start.py)
 Reads: the `road` rectangle and the road's points in src/assets/levels/<level>.json
-Writes src/assets/levels/<level>/road.png (the size of the `road` rectangle; the ground line is one tile
+Writes src/assets/levels/<level>/road@2x-0.png, -1, ... (2× in columns, see hd2x.py; the size of the `road` rectangle; the ground line is one tile
 above its bottom edge, so the asphalt can sink into the earth).
 
 What she climbs on (the car roof, the bus stop roof and bench, the ambulance) is a one-way platform in the
@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from palette import rgba  # noqa: E402
+from hd2x import save_hd_tiles  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 LEVEL = sys.argv[1] if len(sys.argv) > 1 else 'start'
@@ -446,5 +447,5 @@ for x0 in (ROAD0 + 900, ROAD0 + 1960):
 puddle.done(outline=False)
 
 out = ROOT / f'src/assets/levels/{LEVEL}/road.png'
-img.save(out)
+save_hd_tiles(img, out)   # road@2x-0.png, -1, ...: 2 px per world unit (hd2x.py)
 print(f'baked {LEVEL} road: {RW}x{RH} at ({RX}, {RY})')
