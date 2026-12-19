@@ -10,7 +10,7 @@ import { GAME_HEIGHT, GAME_WIDTH, RENDER_SCALE } from '../../config';
 import { itemDef, t } from '../../content';
 import iconsJson from '../../content/item-icons.json';
 import itemsSheetUrl from '../../assets/sprites/items/items_16@2x.png';
-import { BASE_CARRY, EQUIP_SLOTS, type Gear, type MoveResult } from '../../core/gear';
+import { BASE_CARRY, slotLabelKey, type Gear, type MoveResult } from '../../core/gear';
 import type { Inventory } from '../../core/inventory';
 import type { ItemCategory } from '../../core/types';
 import { HEROINE } from '../art/heroineSprites';
@@ -41,14 +41,37 @@ export const CATEGORY_COLOR: Record<ItemCategory, number> = {
 const RARE = 0xf6c66b;
 const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
 
-const SLOT = 84;
-const GAP = 8;
-const ICON_SCALE = 4 / ICON_DENSITY;
+/** A slot, in view units: a 32-unit icon (2 screen pixels per texel) with a thin margin. */
+const SLOT = 44;
+/** Trinkets are small things: their slots are smaller. */
+const SMALL = 36;
+const GAP = 6;
+const ICON_SCALE = 2 / ICON_DENSITY;
 const DEPTH = 40;
 /** Her carry slots: one row of her own, one row for the backpack. */
 const CARRY_COLS = BASE_CARRY;
-/** The width of her figure between the two columns of body slots. */
-const FIGURE_W = 156;
+/** Her figure in the things window: twice her size in the world (whole screen pixels per texel). */
+const FIGURE_SCALE = 2;
+/**
+ * The body area, after Minecraft and Diablo: her figure in a dark frame in the middle, head / torso / legs in a
+ * column beside it (each at the height of what it dresses), the two hands in tall slots on the outer sides
+ * (right hand on the left, as she faces us in Diablo), small trinket slots above them, the backpack under her feet.
+ */
+const BODY_W = 264;
+const BODY_H = 206;
+const FIG = { x: 102, y: 0, w: 110, h: 152 };
+const HAND_H = 92;
+/** Body slots (EQUIP_SLOTS order): centre from the top-left of the body area, width and height. */
+const BODY_SLOTS: { x: number; y: number; w: number; h: number }[] = [
+  { x: 74, y: 22, w: SLOT, h: SLOT }, // head: at the height of her head
+  { x: 74, y: 76, w: SLOT, h: SLOT }, // torso
+  { x: 74, y: 130, w: SLOT, h: SLOT }, // legs
+  { x: 22, y: 18, w: SMALL, h: SMALL }, // trinket (small)
+  { x: 242, y: 18, w: SMALL, h: SMALL }, // trinket (small)
+  { x: FIG.x + FIG.w / 2, y: 184, w: SLOT, h: SLOT }, // backpack: under her feet
+  { x: 22, y: 50 + HAND_H / 2, w: SLOT, h: HAND_H }, // right hand (tall, like a weapon slot in Diablo)
+  { x: 242, y: 50 + HAND_H / 2, w: SLOT, h: HAND_H }, // left hand
+];
 const C = {
   shade: 0x0b0d12,
   panel: 0x2a1d1f,
@@ -77,6 +100,8 @@ interface Cell {
   index: number;
   x: number;
   y: number;
+  w: number;
+  h: number;
   bg: Phaser.GameObjects.Rectangle;
   strip: Phaser.GameObjects.Rectangle;
   icon: Phaser.GameObjects.Image;
@@ -109,6 +134,9 @@ export interface InventoryPanelOptions {
   onChange?: () => void;
   onClose: () => void;
 }
+
+/** Her carry slots: rows of CARRY_COLS. */
+const carryAt = (i: number) => ({ x: (i % CARRY_COLS) * (SLOT + GAP), y: Math.floor(i / CARRY_COLS) * (SLOT + GAP), w: SLOT, h: SLOT });
 
 export class InventoryPanel {
   private readonly scene: Phaser.Scene;
@@ -151,7 +179,11 @@ export class InventoryPanel {
     return !!this.opts.crate;
   }
 
-  /** Lays out the whole window (again, after the backpack changed the number of carry slots). */
+  /**
+   * Lays out the whole window (again, after the backpack changed the number of carry slots). A compact,
+   * nearly square window. Things window: her figure with the body slots top-left, the description top-right,
+   * her carry slots under them. Search window: the crate and her slots side by side, the description below.
+   */
   private build(): void {
     const scene = this.scene;
     const crate = this.opts.crate;
@@ -162,114 +194,123 @@ export class InventoryPanel {
     const gridW = (cols: number) => cols * SLOT + (cols - 1) * GAP;
     const rowsOf = (n: number, cols: number) => Math.ceil(n / cols);
     const gridH = (rows: number) => rows * (SLOT + GAP) - GAP;
-    const pad = 36;
-    const between = crate ? 72 : 56;
-    const bodyW = SLOT * 2 + FIGURE_W;
-    const infoW = crate ? 0 : 320;
+    const pad = 24;
+    const titleH = 28; // a grid's title sits above it
     // with no backpack, the second row is drawn locked: so it is clear where the backpack's slots go
     const carryRows = rowsOf(carry.size, CARRY_COLS) + (noPack ? 1 : 0);
+    const carryW = gridW(CARRY_COLS);
     const carryH = gridH(carryRows);
-    const bodyH = crate ? 0 : gridH(3);
-    const crateH = crate ? gridH(rowsOf(crate.inventory.size, crateCols)) : 0;
-    const contentW = crate ? gridW(crateCols) + between + gridW(CARRY_COLS) : bodyW + between + gridW(CARRY_COLS) + between + infoW;
-    const contentH = Math.max(carryH, bodyH, crateH);
+    const infoW = crate ? 0 : 230;
+    const topW = crate ? gridW(crateCols) + 44 + carryW : BODY_W + 20 + infoW;
+    const contentW = Math.max(topW, carryW);
     const w = contentW + pad * 2;
-    const gy0 = 44; // grid top, from the content top (room for the titles)
-    const infoH = crate ? 150 : 0; // the description sits under the grids in the search window
-    const helpH = this.opts.touch ? 0 : 34;
-    const h = pad + gy0 + contentH + infoH + 24 + helpH + 52 + pad;
-    const left = Math.round((GAME_WIDTH - w) / 2);
-    const top = Math.round((GAME_HEIGHT - h) / 2) + 20;
+    const helpText = this.opts.touch ? '' : t(crate ? 'inv.help.crate' : 'inv.help.bag');
+
+    // measure from the top down
+    const left = 0;
+    let y = pad + titleH;
+    const topY = y; // body area / crate + carry grids
+    y += crate ? Math.max(gridH(rowsOf(crate.inventory.size, crateCols)), carryH) : BODY_H;
+    y += 16;
+    const carryTitleY = y;
+    const carryY = crate ? topY : y + titleH;
+    if (!crate) y = carryY + carryH + 10;
+    const totalsY = y;
+    if (!crate) y += 22;
+    const infoY = crate ? y : topY;
+    if (crate) y += 92; // the description under the grids
+    const helpY = y + 6;
+    if (helpText) y += 40;
+    const btnY = y + 10;
+    const h = btnY + 34 + pad;
+
+    const ox = Math.round((GAME_WIDTH - w) / 2);
+    const oy = Math.round((GAME_HEIGHT - h) / 2) + 20;
     const shade = this.add(scene.add.rectangle(0, 0, GAME_WIDTH, GAME_HEIGHT, C.shade, 0.6).setOrigin(0));
     shade.setInteractive(); // eats clicks so they do not reach the world
-    this.add(scene.add.rectangle(left, top, w, h, C.panel, 0.97).setOrigin(0).setStrokeStyle(4, C.panelEdge));
+    this.add(scene.add.rectangle(ox, oy, w, h, C.panel, 0.97).setOrigin(0).setStrokeStyle(3, C.panelEdge));
     // a stitched seam along the edge: it is a canvas bag
     const seam = this.add(scene.add.graphics());
     seam.lineStyle(2, C.panelEdge, 0.7);
-    for (let x = left + 14; x < left + w - 14; x += 14) {
-      seam.lineBetween(x, top + 10, x + 7, top + 10);
-      seam.lineBetween(x, top + h - 10, x + 7, top + h - 10);
+    for (let x = ox + 10; x < ox + w - 10; x += 10) {
+      seam.lineBetween(x, oy + 7, x + 5, oy + 7);
+      seam.lineBetween(x, oy + h - 7, x + 5, oy + h - 7);
     }
 
-    const gy = top + pad + gy0;
-    let x = left + pad;
+    const x0 = ox + left + pad;
+    let carryX = x0;
     if (crate) {
-      this.addGrid('crate', crate.inventory, x, gy, crate.title, (i) => [i % crateCols, Math.floor(i / crateCols)]);
-      x += gridW(crateCols) + between;
+      this.addGrid('crate', crate.inventory, x0, oy + topY, crate.title, (i) => ({ x: (i % crateCols) * (SLOT + GAP), y: Math.floor(i / crateCols) * (SLOT + GAP), w: SLOT, h: SLOT }));
+      carryX = x0 + gridW(crateCols) + 44;
       // an arrow between the two: things go from the crate to her
-      this.add(scene.add.text(x - between / 2, gy + crateH / 2, '→', { fontFamily: FONT, fontSize: '40px', color: C.dim }).setOrigin(0.5));
+      this.add(scene.add.text(carryX - 22, oy + topY + SLOT / 2, '→', { fontFamily: FONT, fontSize: '26px', color: C.dim }).setOrigin(0.5));
+      this.addGrid('carry', carry, carryX, oy + carryY, t('inv.bag'), carryAt);
     } else {
-      this.addBody(x, gy);
-      x += bodyW + between;
+      this.addBody(x0, oy + topY);
+      this.addGrid('carry', carry, carryX, oy + carryY, t('inv.bag'), carryAt);
+      this.grid('carry')!.title!.setY(oy + carryTitleY + titleH - 8);
     }
-    this.addGrid('carry', carry, x, gy, t('inv.bag'), (i) => [i % CARRY_COLS, Math.floor(i / CARRY_COLS)]);
-    if (noPack) this.addLockedRow(x, gy + rowsOf(carry.size, CARRY_COLS) * (SLOT + GAP));
+    if (noPack) this.addLockedRow(carryX, oy + carryY + rowsOf(carry.size, CARRY_COLS) * (SLOT + GAP));
 
-    // description: under the grids in the search window, on the right in the things window
-    const infoX = crate ? left + pad : x + gridW(CARRY_COLS) + between;
-    const infoY = crate ? gy + contentH + 24 : gy;
+    // description: on the right of her figure, or under the grids in the search window
+    const infoX = crate ? x0 : x0 + BODY_W + 20;
     const infoWidth = crate ? contentW : infoW;
-    this.name = this.add(scene.add.text(infoX, infoY, '', { fontFamily: FONT, fontSize: '26px', color: C.text, wordWrap: { width: infoWidth } }));
+    this.name = this.add(scene.add.text(infoX, oy + infoY, '', { fontFamily: FONT, fontSize: '19px', color: C.text, wordWrap: { width: infoWidth } }));
     this.desc = this.add(
-      scene.add.text(infoX, infoY + 38, '', { fontFamily: FONT, fontSize: '20px', color: C.dim, wordWrap: { width: infoWidth }, lineSpacing: 6 }),
+      scene.add.text(infoX, oy + infoY + 28, '', { fontFamily: FONT, fontSize: '14px', color: C.dim, wordWrap: { width: infoWidth }, lineSpacing: 4 }),
     );
     this.totals = undefined;
     if (!crate) {
-      // the resource counters in one line under her slots (the description on the right can be long)
-      this.totals = this.add(scene.add.text(x, gy + contentH, '', { fontFamily: FONT, fontSize: '20px', color: C.dim }).setOrigin(0, 1));
+      // the resource counters in one line under her slots
+      this.totals = this.add(scene.add.text(x0, oy + totalsY, '', { fontFamily: FONT, fontSize: '14px', color: C.dim }));
+    }
+    if (helpText) {
+      this.add(scene.add.text(x0, oy + helpY, helpText, { fontFamily: FONT, fontSize: '12px', color: C.dim, wordWrap: { width: contentW }, lineSpacing: 4 }));
     }
 
-    // buttons / key hints at the bottom
-    const hintY = top + h - pad + 8;
+    // buttons at the bottom right
     const buttons: [string, () => void][] = [];
     if (crate) buttons.push([this.opts.touch ? 'inv.takeAll.touch' : 'inv.takeAll', () => this.takeAll()]);
     else buttons.push([this.opts.touch ? 'inv.wear.touch' : 'inv.wear', () => this.wear()]);
     buttons.push([this.opts.touch ? 'inv.close.touch' : 'inv.close', () => this.close()]);
-    let bx = left + w - pad;
+    let bx = ox + w - pad;
     for (const [key, fn] of buttons.reverse()) {
       const b = this.add(
         scene.add
-          .text(bx, hintY, t(key), { fontFamily: FONT, fontSize: '22px', color: C.text, backgroundColor: '#3a2a2c', padding: { x: 14, y: 8 } })
+          .text(bx, oy + btnY + 34, t(key), { fontFamily: FONT, fontSize: '15px', color: C.text, backgroundColor: '#3a2a2c', padding: { x: 10, y: 7 } })
           .setOrigin(1, 1)
           .setInteractive({ useHandCursor: true }),
       );
       b.on('pointerdown', fn);
       b.on('pointerover', () => b.setBackgroundColor('#4f3f3a'));
       b.on('pointerout', () => b.setBackgroundColor('#3a2a2c'));
-      bx -= b.width + 16;
-    }
-    if (!this.opts.touch) {
-      this.add(
-        scene.add
-          .text(left + pad, hintY - 52 - 12, t(crate ? 'inv.help.crate' : 'inv.help.bag'), { fontFamily: FONT, fontSize: '17px', color: C.dim })
-          .setOrigin(0, 1),
-      );
+      bx -= b.width + 10;
     }
 
-    this.frame = this.add(scene.add.rectangle(0, 0, SLOT + 8, SLOT + 8).setStrokeStyle(4, C.cursor).setFillStyle());
+    this.frame = this.add(scene.add.rectangle(0, 0, SLOT + 6, SLOT + 6).setStrokeStyle(3, C.cursor).setFillStyle());
     this.ghost = this.add(scene.add.image(0, 0, ITEMS_TEXTURE, 0).setScale(ICON_SCALE).setVisible(false).setAlpha(0.9));
     this.refresh();
   }
 
-  /** Her figure with the body slots around it: head, torso, legs on the left; trinkets and backpack on the right. */
+  /** Her figure with the body slots around it: each slot next to what it dresses (see BODY_SLOTS). */
   private addBody(x: number, y: number): void {
     const scene = this.scene;
-    // three times her size in the world: every texel lands on whole screen pixels
-    const fig = this.add(scene.add.image(x + SLOT + FIGURE_W / 2, y + (SLOT + GAP) * 3 - GAP, HEROINE.texture, 0).setOrigin(0.5, 1));
-    fig.setScale(HEROINE.scale * 3);
-    const pos: [number, number][] = [
-      [0, 0], // head
-      [0, 1], // torso
-      [0, 2], // legs
-      [2, 0], // trinket
-      [2, 1], // trinket
-      [2, 2], // backpack
-    ];
-    const colX = (c: number) => (c === 0 ? 0 : SLOT + FIGURE_W);
-    const grid = this.addGrid('worn', this.gear.worn, x, y, t('inv.body'), (i) => pos[i], colX);
+    // her figure in a dark frame, standing on a strip of floor (like the character box in Minecraft)
+    const g = this.add(scene.add.graphics());
+    g.fillStyle(0x0b0d12, 0.75).fillRect(x + FIG.x, y + FIG.y, FIG.w, FIG.h);
+    g.lineStyle(2, C.slotEdge, 1).strokeRect(x + FIG.x, y + FIG.y, FIG.w, FIG.h);
+    g.fillStyle(0x36201f, 1).fillRect(x + FIG.x + 2, y + FIG.y + FIG.h - 10, FIG.w - 4, 8);
+    const fig = this.add(scene.add.image(x + FIG.x + FIG.w / 2, y + FIG.y + FIG.h - 10, HEROINE.texture, 0).setOrigin(0.5, 1));
+    fig.setScale(HEROINE.scale * FIGURE_SCALE);
+    const grid = this.addGrid('worn', this.gear.worn, x, y, t('inv.body'), (i) => {
+      const b = BODY_SLOTS[i];
+      return { x: b.x - b.w / 2, y: b.y - b.h / 2, w: b.w, h: b.h };
+    });
     grid.cells.forEach((c, i) => {
+      const small = c.w < SLOT;
+      const label = small ? '◇' : t(slotLabelKey(i)).replace(' ', '\n');
       c.label = this.add(
-        scene.add.text(c.x, c.y, t(`inv.slot.${EQUIP_SLOTS[i]}`), { fontFamily: FONT, fontSize: '13px', color: '#6e5850', align: 'center' }).setOrigin(0.5),
+        scene.add.text(c.x, c.y, label, { fontFamily: FONT, fontSize: small ? '14px' : '10px', color: '#6e5850', align: 'center' }).setOrigin(0.5),
       );
     });
   }
@@ -281,17 +322,17 @@ export class InventoryPanel {
       const cx = x + i * (SLOT + GAP);
       g.fillStyle(C.slot, 0.35).fillRect(cx, y, SLOT, SLOT);
       g.lineStyle(2, C.slotEdge, 0.6);
-      for (let d = 0; d < SLOT; d += 12) {
-        g.lineBetween(cx + d, y, cx + Math.min(d + 6, SLOT), y);
-        g.lineBetween(cx + d, y + SLOT, cx + Math.min(d + 6, SLOT), y + SLOT);
-        g.lineBetween(cx, y + d, cx, y + Math.min(d + 6, SLOT));
-        g.lineBetween(cx + SLOT, y + d, cx + SLOT, y + Math.min(d + 6, SLOT));
+      for (let d = 0; d < SLOT; d += 8) {
+        g.lineBetween(cx + d, y, cx + Math.min(d + 4, SLOT), y);
+        g.lineBetween(cx + d, y + SLOT, cx + Math.min(d + 4, SLOT), y + SLOT);
+        g.lineBetween(cx, y + d, cx, y + Math.min(d + 4, SLOT));
+        g.lineBetween(cx + SLOT, y + d, cx + SLOT, y + Math.min(d + 4, SLOT));
       }
     }
     const wRow = CARRY_COLS * (SLOT + GAP) - GAP;
     this.add(
       this.scene.add
-        .text(x + wRow / 2, y + SLOT / 2, t('inv.needPack'), { fontFamily: FONT, fontSize: '20px', color: C.dim, backgroundColor: '#2a1d1fdd', padding: { x: 10, y: 6 } })
+        .text(x + wRow / 2, y + SLOT / 2, t('inv.needPack'), { fontFamily: FONT, fontSize: '14px', color: C.dim, backgroundColor: '#2a1d1fdd', padding: { x: 8, y: 4 } })
         .setOrigin(0.5),
     );
   }
@@ -304,30 +345,25 @@ export class InventoryPanel {
     return obj;
   }
 
-  private addGrid(
-    kind: GridKind,
-    inv: Inventory,
-    x: number,
-    y: number,
-    titleText: string,
-    at: (i: number) => [number, number],
-    colX: (col: number) => number = (c) => c * (SLOT + GAP),
-  ): Grid {
-    const title = this.add(this.scene.add.text(x, y - 14, '', { fontFamily: FONT, fontSize: '24px', color: C.text }).setOrigin(0, 1));
+  /** A set of slots; `at` gives each slot's top-left (from x, y) and size. */
+  private addGrid(kind: GridKind, inv: Inventory, x: number, y: number, titleText: string, at: (i: number) => { x: number; y: number; w: number; h: number }): Grid {
+    const title = this.add(this.scene.add.text(x, y - 8, '', { fontFamily: FONT, fontSize: '17px', color: C.text }).setOrigin(0, 1));
     const grid: Grid = { kind, inv, title, titleText, cells: [] };
     for (let i = 0; i < inv.size; i++) {
-      const [col, row] = at(i);
-      const cx = x + colX(col) + SLOT / 2;
-      const cy = y + row * (SLOT + GAP) + SLOT / 2;
-      const bg = this.add(this.scene.add.rectangle(cx, cy, SLOT, SLOT, C.slot).setStrokeStyle(3, C.slotEdge).setInteractive());
-      const strip = this.add(this.scene.add.rectangle(cx, cy + SLOT / 2 - 5, SLOT - 10, 4, 0).setVisible(false));
-      const icon = this.add(this.scene.add.image(cx, cy - 2, ITEMS_TEXTURE, 0).setScale(ICON_SCALE).setVisible(false));
+      const a = at(i);
+      const { w, h } = a;
+      const cx = x + a.x + w / 2;
+      const cy = y + a.y + h / 2;
+      const bg = this.add(this.scene.add.rectangle(cx, cy, w, h, C.slot).setStrokeStyle(2, C.slotEdge).setInteractive());
+      const strip = this.add(this.scene.add.rectangle(cx, cy + h / 2 - 3, w - 6, 2, 0).setVisible(false));
+      // an icon is 32 units at 2 screen pixels per texel: it fills a small slot almost edge to edge
+      const icon = this.add(this.scene.add.image(cx, cy - 1, ITEMS_TEXTURE, 0).setScale(ICON_SCALE).setVisible(false));
       const count = this.add(
         this.scene.add
-          .text(cx + SLOT / 2 - 6, cy + SLOT / 2 - 8, '', { fontFamily: FONT, fontSize: '20px', color: C.text, stroke: '#0b0d12', strokeThickness: 5 })
+          .text(cx + w / 2 - 3, cy + h / 2 - 3, '', { fontFamily: FONT, fontSize: '13px', color: C.text, stroke: '#0b0d12', strokeThickness: 4 })
           .setOrigin(1, 1),
       );
-      const cell: Cell = { grid, index: i, x: cx, y: cy, bg, strip, icon, count };
+      const cell: Cell = { grid, index: i, x: cx, y: cy, w, h, bg, strip, icon, count };
       bg.on('pointerover', () => {
         if (this.press?.dragging) return;
         this.cursor = { grid: kind, index: i };
@@ -386,7 +422,7 @@ export class InventoryPanel {
   }
 
   private cellAt(x: number, y: number): Cell | undefined {
-    for (const g of this.grids) for (const c of g.cells) if (Math.abs(x - c.x) <= SLOT / 2 + GAP / 2 && Math.abs(y - c.y) <= SLOT / 2 + GAP / 2) return c;
+    for (const g of this.grids) for (const c of g.cells) if (Math.abs(x - c.x) <= c.w / 2 + GAP / 2 && Math.abs(y - c.y) <= c.h / 2 + GAP / 2) return c;
     return undefined;
   }
 
@@ -493,9 +529,9 @@ export class InventoryPanel {
   private say(line: string): void {
     this.flash?.destroy();
     const f = (this.flash = this.add(
-      this.scene.add.text(GAME_WIDTH / 2, this.frame.y, line, { fontFamily: FONT, fontSize: '22px', color: C.warn, backgroundColor: '#0b0d12ee', padding: { x: 12, y: 6 } }).setOrigin(0.5, 1),
+      this.scene.add.text(GAME_WIDTH / 2, this.frame.y, line, { fontFamily: FONT, fontSize: '15px', color: C.warn, backgroundColor: '#0b0d12ee', padding: { x: 8, y: 4 } }).setOrigin(0.5, 1),
     ));
-    f.setPosition(this.frame.x, this.frame.y - SLOT / 2 - 10);
+    f.setPosition(this.frame.x, this.frame.y - this.frame.height / 2 - 6);
     this.scene.tweens.add({ targets: f, alpha: 0, delay: 1200, duration: 400, onComplete: () => f.destroy() });
   }
 
@@ -569,12 +605,12 @@ export class InventoryPanel {
         c.strip.setVisible(!!def).setFillStyle(def ? CATEGORY_COLOR[def.category] : 0, 0.9);
         const rare = def?.rarity === 'rare';
         const edge = rare ? RARE : g.kind === 'worn' ? C.wornEdge : C.slotEdge;
-        c.bg.setStrokeStyle(3, edge, rare ? 0.9 : 1).setFillStyle(rare ? 0x2b2117 : C.slot);
+        c.bg.setStrokeStyle(2, edge, rare ? 0.9 : 1).setFillStyle(rare ? 0x2b2117 : C.slot);
       }
     }
     const cell = this.cell(this.cursor) ?? this.grids.find((g) => g.cells.length)!.cells[0];
     this.cursor = { grid: cell.grid.kind, index: cell.index };
-    this.frame.setPosition(cell.x, cell.y).setStrokeStyle(4, this.held ? 0xec8a4a : C.cursor);
+    this.frame.setPosition(cell.x, cell.y).setSize(cell.w + 6, cell.h + 6).setStrokeStyle(3, this.held ? 0xec8a4a : C.cursor);
     const s = cell.grid.inv.slots[cell.index];
     if (s) {
       const def = itemDef(s.itemId);
@@ -582,7 +618,7 @@ export class InventoryPanel {
       const kind = t(`item.category.${def.category}`) + (def.rarity === 'rare' ? ' · ' + t('item.rare') : '');
       this.desc.setText(kind + '\n' + (def.desc ?? ''));
     } else {
-      this.name.setText(cell.grid.kind === 'worn' ? capital(t(`inv.slot.${EQUIP_SLOTS[cell.index]}`)) : '');
+      this.name.setText(cell.grid.kind === 'worn' ? capital(t(slotLabelKey(cell.index))) : '');
       this.desc.setText(this.isSearch ? '' : t(cell.grid.kind === 'worn' ? 'inv.emptyWorn' : 'inv.emptySlot'));
     }
     if (this.totals) {

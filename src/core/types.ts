@@ -5,8 +5,8 @@
 export type ItemCategory = 'scrap' | 'parts' | 'valuable' | 'quest' | 'gear';
 export const ITEM_CATEGORIES: readonly ItemCategory[] = ['scrap', 'parts', 'valuable', 'quest', 'gear'];
 
-/** Where on her body a thing is worn. She has two `trinket` places (see EQUIP_SLOTS in core/gear.ts). */
-export type EquipSlot = 'head' | 'torso' | 'legs' | 'trinket' | 'backpack';
+/** Where on her body a thing is worn. She has two `trinket` and two `hand` places (see EQUIP_SLOTS in core/gear.ts). */
+export type EquipSlot = 'head' | 'torso' | 'legs' | 'trinket' | 'backpack' | 'hand';
 
 /** How rare a thing is. Rare finds get a golden name and frame, like the good drops in Diablo. */
 export type ItemRarity = 'common' | 'rare';

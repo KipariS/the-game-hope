@@ -544,7 +544,7 @@ export class LevelScene extends Phaser.Scene {
       best.kind === 'door' ? (this.inside ? 'door.exit' : 'door.enter')
       : best.kind === 'note' ? 'note.prompt'
       : best.kind === 'pickup' ? 'pickup.prompt'
-      : best.kind === 'hatch' && this.loot.bag.has(best.obj.props.key ?? '') ? 'hatch.prompt'
+      : best.kind === 'hatch' && this.loot.gear.has(best.obj.props.key ?? '') ? 'hatch.prompt'
       : best.kind === 'container' ? (best.container?.searched ? 'crate.open' : 'crate.search')
       : best.kind === 'hearth' ? this.hearthPrompt(best)
       : 'inspect.prompt';
@@ -779,7 +779,7 @@ export class LevelScene extends Phaser.Scene {
   /** What E does at a hearth, said on the plate over it. */
   private hearthPrompt(u: Usable): string {
     const h = u.hearth!;
-    const has = (id?: string) => !!id && this.loot.bag.has(id);
+    const has = (id?: string) => !!id && this.loot.gear.has(id);
     if (h.state === 'dirty' && has(u.obj.props.dirty)) return 'hearth.clean';
     if (h.state === 'cold' && has(u.obj.props.fuel) && has(u.obj.props.igniter)) return 'hearth.light';
     return 'inspect.prompt';
@@ -801,7 +801,7 @@ export class LevelScene extends Phaser.Scene {
       return;
     }
     if (h.state === 'dirty') {
-      if (!this.loot.bag.has(dirty)) {
+      if (!this.loot.gear.has(dirty)) {
         this.say(t(u.obj.props.text ?? key), u.obj, 'warn');
         return;
       }
@@ -975,7 +975,7 @@ export class LevelScene extends Phaser.Scene {
     if (this.attack || this.attackCooldown > 0 || this.hero.climbing || this.hero.crouching) return;
     this.attackCooldown = ATTACK.cooldown;
     // the pipe hits harder from further away; the knife is better than a kick
-    const weapon: Weapon = this.loot.bag.has(ATTACK.pipe.item) ? 'pipe' : this.loot.bag.has(ATTACK.knife.item) ? 'knife' : 'kick';
+    const weapon: Weapon = this.loot.gear.has(ATTACK.pipe.item) ? 'pipe' : this.loot.gear.has(ATTACK.knife.item) ? 'knife' : 'kick';
     const held =
       weapon === 'pipe' ? this.add.image(0, 0, 'prop-pipe')
       : weapon === 'knife' ? addArt(this, 0, 0, 'prop-knife')
@@ -1038,7 +1038,7 @@ export class LevelScene extends Phaser.Scene {
   private tryHatch(u: Usable): void {
     const key = u.obj.props.key ?? '';
     if (this.hatchOpen) return;
-    if (!this.loot.bag.has(key)) {
+    if (!this.loot.gear.has(key)) {
       u.used = false; // still worth a look later: keep the sparkle
       this.say(t(u.obj.props.text ?? ''), u.obj, 'warn');
       return;
@@ -1187,7 +1187,8 @@ export class LevelScene extends Phaser.Scene {
   /** Read, she pulls the knife out of the crate: her first weapon. The sheet slides down to the floor. */
   private takeNoteGift(u: Usable): void {
     const item = u.obj.props.gives ?? '';
-    if (this.loot.bag.add(item, 1) > 0) {
+    // the knife goes straight into her hand if it is free
+    if (this.loot.gear.pickUp(item) === 'full') {
       u.used = false; // keeps glinting: the knife is still there
       this.say(t('inv.full'), u.obj, 'warn');
       return;

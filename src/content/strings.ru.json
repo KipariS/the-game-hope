@@ -61,6 +61,8 @@
   "inv.slot.legs": "ноги",
   "inv.slot.trinket": "украшение",
   "inv.slot.backpack": "рюкзак",
+  "inv.slot.handRight": "правая рука",
+  "inv.slot.handLeft": "левая рука",
   "inv.needPack": "Нужен рюкзак: +6 мест",
   "inv.wear": "E — надеть / снять",
   "inv.wear.touch": "Надеть / снять",

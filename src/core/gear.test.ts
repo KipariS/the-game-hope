@@ -16,11 +16,11 @@ const BACK = EQUIP_SLOTS.indexOf('backpack');
 const HEAD = EQUIP_SLOTS.indexOf('head');
 
 describe('Gear', () => {
-  it('starts with 6 carry slots and an empty body: head, torso, legs, 2 trinkets, backpack', () => {
+  it('starts with 6 carry slots and an empty body: head, torso, legs, 2 trinkets, backpack, 2 hands', () => {
     const g = new Gear(defs);
     expect(g.carry.size).toBe(BASE_CARRY);
     expect(BASE_CARRY).toBe(6);
-    expect(EQUIP_SLOTS).toEqual(['head', 'torso', 'legs', 'trinket', 'trinket', 'backpack']);
+    expect(EQUIP_SLOTS).toEqual(['head', 'torso', 'legs', 'trinket', 'trinket', 'backpack', 'hand', 'hand']);
     expect(g.worn.isEmpty).toBe(true);
   });
 
