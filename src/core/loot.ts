@@ -1,4 +1,5 @@
 // Loot: what lies in crates. Tables come from content/loot.json; rolls use an injectable random source.
+import { EQUIP_SLOTS, Gear } from './gear';
 import { Inventory, type InventoryData } from './inventory';
 import type { ItemDef, Slot } from './types';
 
@@ -127,28 +128,49 @@ export class Containers {
   }
 }
 
-/** Everything about loot that goes into a save: the backpack and every crate. */
+/** Everything about loot that goes into a save: what she carries and wears, and every crate. */
 export interface LootSaveData {
+  /** Her carry slots (in saves from before gear: the 12-slot backpack). */
   inventory: InventoryData;
+  /** What she wears. Missing in saves from before gear. */
+  worn?: InventoryData;
   containers: ContainersData;
 }
 
-/** The heroine's backpack plus the crates of the level. One object to save and restore. */
+export interface LootStateOptions {
+  /**
+   * Saves from before gear had a 12-slot backpack and no `worn`: she gets this backpack on her back, so
+   * nothing she carried is lost.
+   */
+  legacyBackpack?: string;
+}
+
+/** What she carries and wears plus the crates of the level. One object to save and restore. */
 export class LootState {
-  readonly bag: Inventory;
+  readonly gear: Gear;
   readonly containers: Containers;
 
-  constructor(defs: readonly ItemDef[], bagSize = 12) {
-    this.bag = new Inventory(defs, bagSize);
+  constructor(defs: readonly ItemDef[], private readonly options: LootStateOptions = {}) {
+    this.gear = new Gear(defs);
     this.containers = new Containers(defs);
   }
 
+  /** Her carry slots: pockets, plus the backpack's slots while she wears one. */
+  get bag(): Inventory {
+    return this.gear.carry;
+  }
+
   toJSON(): LootSaveData {
-    return { inventory: this.bag.toJSON(), containers: this.containers.toJSON() };
+    return { inventory: this.gear.carry.toJSON(), worn: this.gear.worn.toJSON(), containers: this.containers.toJSON() };
   }
 
   load(data: Partial<LootSaveData> | undefined): void {
-    this.bag.load(data?.inventory);
+    let worn = data?.worn;
+    const legacy = this.options.legacyBackpack;
+    if (!worn && data?.inventory && legacy) {
+      worn = { slots: EQUIP_SLOTS.map((slot) => (slot === 'backpack' ? { itemId: legacy, count: 1 } : null)) };
+    }
+    this.gear.load({ carry: data?.inventory, worn });
     this.containers.load(data?.containers);
   }
 }

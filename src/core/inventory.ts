@@ -9,15 +9,19 @@ export interface InventoryData {
 }
 
 export interface InventoryOptions {
-  /** Which items this inventory takes. A crate does not take story items (the key stays with her). */
-  accepts?: (def: ItemDef) => boolean;
+  /**
+   * Which items this inventory takes, and in which slot. A crate does not take story items (the key stays
+   * with her); her body takes a cap only on the head (`index` = the slot).
+   */
+  accepts?: (def: ItemDef, index: number) => boolean;
 }
 
-/** A row of slots holding stacks of items: the backpack, or the inside of a crate. */
+/** A row of slots holding stacks of items: what she carries, what she wears, or the inside of a crate. */
 export class Inventory {
+  /** The array itself stays the same; `resize` changes its length (a backpack put on or taken off). */
   readonly slots: (Slot | null)[];
   private readonly defs: Map<string, ItemDef>;
-  private readonly accepts: (def: ItemDef) => boolean;
+  private readonly accepts: (def: ItemDef, index: number) => boolean;
 
   constructor(defs: readonly ItemDef[] | Map<string, ItemDef>, size = DEFAULT_SLOTS, options: InventoryOptions = {}) {
     this.defs = defs instanceof Map ? defs : new Map(defs.map((d) => [d.id, d]));
@@ -35,32 +39,37 @@ export class Inventory {
     return def;
   }
 
-  canHold(itemId: string): boolean {
-    return this.accepts(this.def(itemId));
+  /** Without `index`: whether any slot of it takes this item. With: whether that slot does. */
+  canHold(itemId: string, index?: number): boolean {
+    const def = this.def(itemId);
+    if (index !== undefined) return this.accepts(def, index);
+    return this.slots.some((_, i) => this.accepts(def, i));
   }
 
   /** How many of this item would fit right now (in existing stacks and empty slots). */
   room(itemId: string): number {
     const def = this.def(itemId);
-    if (!this.accepts(def)) return 0;
-    return this.slots.reduce((sum, s) => sum + (s === null ? def.maxStack : s.itemId === itemId ? def.maxStack - s.count : 0), 0);
+    return this.slots.reduce(
+      (sum, s, i) => sum + (!this.accepts(def, i) ? 0 : s === null ? def.maxStack : s.itemId === itemId ? def.maxStack - s.count : 0),
+      0,
+    );
   }
 
   /** Adds items, filling existing stacks first. Returns how many did NOT fit. */
   add(itemId: string, count: number): number {
     const def = this.def(itemId);
-    if (!this.accepts(def)) return count;
     let left = count;
-    for (const slot of this.slots) {
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i];
       if (left === 0) break;
-      if (slot && slot.itemId === itemId && slot.count < def.maxStack) {
+      if (slot && slot.itemId === itemId && slot.count < def.maxStack && this.accepts(def, i)) {
         const put = Math.min(def.maxStack - slot.count, left);
         slot.count += put;
         left -= put;
       }
     }
     for (let i = 0; i < this.slots.length && left > 0; i++) {
-      if (this.slots[i] === null) {
+      if (this.slots[i] === null && this.accepts(def, i)) {
         const put = Math.min(def.maxStack, left);
         this.slots[i] = { itemId, count: put };
         left -= put;
@@ -111,6 +120,43 @@ export class Inventory {
     return out;
   }
 
+  /**
+   * Changes the number of slots (she put on or took off a backpack). Growing adds empty slots at the end.
+   * Shrinking moves things from the slots that go away into free slots that stay (stacks of the same item
+   * merge first). If they do not fit, nothing changes and it returns false.
+   */
+  resize(size: number): boolean {
+    if (size >= this.slots.length) {
+      while (this.slots.length < size) this.slots.push(null);
+      return true;
+    }
+    const keep = this.slots.slice(0, size).map((s) => (s ? { ...s } : null));
+    for (const s of this.slots.slice(size)) {
+      if (!s) continue;
+      const max = this.def(s.itemId).maxStack;
+      let left = s.count;
+      for (const k of keep) {
+        if (left === 0) break;
+        if (k && k.itemId === s.itemId && k.count < max) {
+          const put = Math.min(max - k.count, left);
+          k.count += put;
+          left -= put;
+        }
+      }
+      for (let i = 0; i < keep.length && left > 0; i++) {
+        if (keep[i] === null) {
+          const put = Math.min(max, left);
+          keep[i] = { itemId: s.itemId, count: put };
+          left -= put;
+        }
+      }
+      if (left > 0) return false;
+    }
+    this.slots.length = size;
+    keep.forEach((s, i) => (this.slots[i] = s));
+    return true;
+  }
+
   toJSON(): InventoryData {
     return { slots: this.slots.map((s) => (s ? { ...s } : null)) };
   }
@@ -121,7 +167,7 @@ export class Inventory {
     const src = data?.slots ?? [];
     for (let i = 0; i < Math.min(src.length, this.size); i++) {
       const s = src[i];
-      if (!s || !this.defs.has(s.itemId) || !(s.count > 0)) continue;
+      if (!s || !this.defs.has(s.itemId) || !(s.count > 0) || !this.accepts(this.def(s.itemId), i)) continue;
       this.slots[i] = { itemId: s.itemId, count: Math.min(Math.floor(s.count), this.def(s.itemId).maxStack) };
     }
     return this;
@@ -147,7 +193,7 @@ export function moveStack(from: Inventory, fromIndex: number, to: Inventory, toI
     return moved;
   }
   if (from === to && fromIndex === toIndex) return 0;
-  if (!to.canHold(src.itemId)) return 0;
+  if (!to.canHold(src.itemId, toIndex)) return 0;
   const dst = to.slots[toIndex];
   if (!dst) {
     to.slots[toIndex] = src;
@@ -170,7 +216,7 @@ export function moveStack(from: Inventory, fromIndex: number, to: Inventory, toI
     return put;
   }
   // a different item: swap, if the other one may go back where this one came from
-  if (!from.canHold(dst.itemId)) return 0;
+  if (!from.canHold(dst.itemId, fromIndex)) return 0;
   from.slots[fromIndex] = dst;
   to.slots[toIndex] = src;
   return src.count;
