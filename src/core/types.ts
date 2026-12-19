@@ -1,10 +1,3 @@
-/**
- * Item kinds. The three resources of the demo, `quest`: story things (keys) that cannot be
- * left in a crate and do not count as resources, and `gear`: things she wears (a backpack, a cap...).
- */
-export type ItemCategory = 'scrap' | 'parts' | 'valuable' | 'quest' | 'gear';
-export const ITEM_CATEGORIES: readonly ItemCategory[] = ['scrap', 'parts', 'valuable', 'quest', 'gear'];
-
 /** Where on her body a thing is worn. She has two `trinket` and two `hand` places (see EQUIP_SLOTS in core/gear.ts). */
 export type EquipSlot = 'head' | 'torso' | 'legs' | 'trinket' | 'backpack' | 'hand';
 
@@ -14,7 +7,8 @@ export type ItemRarity = 'common' | 'rare';
 export interface ItemDef {
   id: string;
   name: string;
-  category: ItemCategory;
+  /** A story thing (a key, her knife): it stays with her, a crate does not take it. */
+  quest?: boolean;
   /** How many fit in one slot. */
   maxStack: number;
   rarity?: ItemRarity;

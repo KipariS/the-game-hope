@@ -1187,7 +1187,6 @@ export class LevelScene extends Phaser.Scene {
   /** Read, she pulls the knife out of the crate: her first weapon. The sheet slides down to the floor. */
   private takeNoteGift(u: Usable): void {
     const item = u.obj.props.gives ?? '';
-    // the knife goes straight into her hand if it is free
     if (this.loot.gear.pickUp(item) === 'full') {
       u.used = false; // keeps glinting: the knife is still there
       this.say(t('inv.full'), u.obj, 'warn');

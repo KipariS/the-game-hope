@@ -12,8 +12,9 @@ import iconsJson from '../../content/item-icons.json';
 import itemsSheetUrl from '../../assets/sprites/items/items_16@2x.png';
 import { BASE_CARRY, slotLabelKey, type Gear, type MoveResult } from '../../core/gear';
 import type { Inventory } from '../../core/inventory';
-import type { ItemCategory } from '../../core/types';
+import type { ItemDef } from '../../core/types';
 import { HEROINE } from '../art/heroineSprites';
+import { UI_FONT } from './pixelUi';
 
 const FONT = 'monospace';
 export const ITEMS_TEXTURE = 'items16';
@@ -30,14 +31,21 @@ export function iconFrame(itemId: string): number {
   return icons[itemId] ?? icons['scrap_pipe'] ?? 0;
 }
 
-/** Colours by category (a strip at the bottom of a slot and the label in the description). */
-export const CATEGORY_COLOR: Record<ItemCategory, number> = {
-  scrap: 0x93776a,
-  parts: 0x62978a,
-  valuable: 0xd0603e,
-  quest: 0xf6c66b,
-  gear: 0x7f8ea3,
-};
+/** A strip at the bottom of a slot: story things gold, gear blue, everything else none. */
+function stripColor(def: ItemDef): number | undefined {
+  return def.quest ? 0xf6c66b : def.equip ? 0x7f8ea3 : undefined;
+}
+
+/** What a thing gives or takes, as separate lines under its description: [text, good?]. */
+export function itemStats(def: ItemDef): [string, boolean][] {
+  const out: [string, boolean][] = [];
+  const sign = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+  if (def.bagSlots) out.push([withN(t('stat.bagSlots'), sign(def.bagSlots)), def.bagSlots > 0]);
+  if (def.heal) out.push([withN(t('stat.heal'), sign(def.heal)), def.heal > 0]);
+  return out;
+}
+
+const withN = (line: string, n: string) => line.split('{n}').join(n);
 const RARE = 0xf6c66b;
 const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
 
@@ -60,17 +68,18 @@ const FIGURE_SCALE = 2;
 const BODY_W = 264;
 const BODY_H = 206;
 const FIG = { x: 102, y: 0, w: 110, h: 152 };
-const HAND_H = 92;
+/** Hand slots reach from the top of the torso slot to the bottom of the legs slot. */
+const HAND_H = 130 + SLOT / 2 - (76 - SLOT / 2);
 /** Body slots (EQUIP_SLOTS order): centre from the top-left of the body area, width and height. */
 const BODY_SLOTS: { x: number; y: number; w: number; h: number }[] = [
   { x: 74, y: 22, w: SLOT, h: SLOT }, // head: at the height of her head
   { x: 74, y: 76, w: SLOT, h: SLOT }, // torso
   { x: 74, y: 130, w: SLOT, h: SLOT }, // legs
-  { x: 22, y: 18, w: SMALL, h: SMALL }, // trinket (small)
-  { x: 242, y: 18, w: SMALL, h: SMALL }, // trinket (small)
+  { x: 22, y: SMALL / 2, w: SMALL, h: SMALL }, // trinket (small), level with the head slot's top
+  { x: 242, y: SMALL / 2, w: SMALL, h: SMALL }, // trinket (small)
   { x: FIG.x + FIG.w / 2, y: 184, w: SLOT, h: SLOT }, // backpack: under her feet
-  { x: 22, y: 50 + HAND_H / 2, w: SLOT, h: HAND_H }, // right hand (tall, like a weapon slot in Diablo)
-  { x: 242, y: 50 + HAND_H / 2, w: SLOT, h: HAND_H }, // left hand
+  { x: 22, y: 76 - SLOT / 2 + HAND_H / 2, w: SLOT, h: HAND_H }, // right hand (tall, like a weapon slot in Diablo)
+  { x: 242, y: 76 - SLOT / 2 + HAND_H / 2, w: SLOT, h: HAND_H }, // left hand
 ];
 const C = {
   shade: 0x0b0d12,
@@ -83,6 +92,7 @@ const C = {
   text: '#e8d9b0',
   dim: '#a19a88',
   warn: '#ec8a4a',
+  good: '#9fca7a',
 };
 
 type GridKind = 'crate' | 'carry' | 'worn';
@@ -150,7 +160,9 @@ export class InventoryPanel {
   private frame!: Phaser.GameObjects.Rectangle;
   private name!: Phaser.GameObjects.Text;
   private desc!: Phaser.GameObjects.Text;
-  private totals?: Phaser.GameObjects.Text;
+  private statRule!: Phaser.GameObjects.Graphics;
+  private statLines: Phaser.GameObjects.Text[] = [];
+  private statWidth = 0;
   private flash?: Phaser.GameObjects.Text;
   private closed = false;
   /** The carry size the window was laid out for: a backpack put on / taken off lays it out again. */
@@ -215,12 +227,10 @@ export class InventoryPanel {
     const carryTitleY = y;
     const carryY = crate ? topY : y + titleH;
     if (!crate) y = carryY + carryH + 10;
-    const totalsY = y;
-    if (!crate) y += 22;
     const infoY = crate ? y : topY;
-    if (crate) y += 92; // the description under the grids
+    if (crate) y += 130; // the description (and what the thing gives) under the grids
     const helpY = y + 6;
-    if (helpText) y += 40;
+    if (helpText) y += 22;
     const btnY = y + 10;
     const h = btnY + 34 + pad;
 
@@ -259,11 +269,10 @@ export class InventoryPanel {
     this.desc = this.add(
       scene.add.text(infoX, oy + infoY + 28, '', { fontFamily: FONT, fontSize: '14px', color: C.dim, wordWrap: { width: infoWidth }, lineSpacing: 4 }),
     );
-    this.totals = undefined;
-    if (!crate) {
-      // the resource counters in one line under her slots
-      this.totals = this.add(scene.add.text(x0, oy + totalsY, '', { fontFamily: FONT, fontSize: '14px', color: C.dim }));
-    }
+    // what the thing gives or takes: under a divider, in the pixel font, green / orange
+    this.statRule = this.add(scene.add.graphics());
+    this.statLines = [0, 1, 2].map(() => this.add(scene.add.text(infoX, 0, '', { fontFamily: UI_FONT, fontSize: '11px', color: C.good })));
+    this.statWidth = infoWidth;
     if (helpText) {
       this.add(scene.add.text(x0, oy + helpY, helpText, { fontFamily: FONT, fontSize: '12px', color: C.dim, wordWrap: { width: contentW }, lineSpacing: 4 }));
     }
@@ -602,7 +611,8 @@ export class InventoryPanel {
         const held = this.held?.grid === g.kind && this.held.index === c.index;
         if (!this.press?.dragging || this.press.cell !== c) c.icon.setAlpha(held ? 0.45 : 1);
         c.count.setText(s && s.count > 1 ? String(s.count) : '');
-        c.strip.setVisible(!!def).setFillStyle(def ? CATEGORY_COLOR[def.category] : 0, 0.9);
+        const strip = def ? stripColor(def) : undefined;
+        c.strip.setVisible(strip !== undefined).setFillStyle(strip ?? 0, 0.9);
         const rare = def?.rarity === 'rare';
         const edge = rare ? RARE : g.kind === 'worn' ? C.wornEdge : C.slotEdge;
         c.bg.setStrokeStyle(2, edge, rare ? 0.9 : 1).setFillStyle(rare ? 0x2b2117 : C.slot);
@@ -615,16 +625,31 @@ export class InventoryPanel {
     if (s) {
       const def = itemDef(s.itemId);
       this.name.setText(def.name + (s.count > 1 ? `  ×${s.count}` : '')).setColor(def.rarity === 'rare' ? hex(RARE) : C.text);
-      const kind = t(`item.category.${def.category}`) + (def.rarity === 'rare' ? ' · ' + t('item.rare') : '');
-      this.desc.setText(kind + '\n' + (def.desc ?? ''));
+      const kinds = [def.quest ? t('item.kind.quest') : '', def.equip ? t('item.kind.gear') : '', def.rarity === 'rare' ? t('item.rare') : ''].filter(Boolean);
+      this.desc.setText((kinds.length ? kinds.join(' · ') + '\n' : '') + (def.desc ?? ''));
+      this.showStats(itemStats(def));
     } else {
       this.name.setText(cell.grid.kind === 'worn' ? capital(t(slotLabelKey(cell.index))) : '');
       this.desc.setText(this.isSearch ? '' : t(cell.grid.kind === 'worn' ? 'inv.emptyWorn' : 'inv.emptySlot'));
+      this.showStats([]);
     }
-    if (this.totals) {
-      const tot = this.gear.carry.totals();
-      this.totals.setText((['scrap', 'parts', 'valuable'] as const).map((c) => `${t(`item.category.${c}`)}: ${tot[c] ?? 0}`).join('   ·   '));
+  }
+
+  /** The stat lines under the description, after a thin divider; hidden when the thing gives nothing. */
+  private showStats(stats: [string, boolean][]): void {
+    const g = this.statRule.clear();
+    let y = this.desc.y + this.desc.height + 10;
+    if (stats.length) {
+      g.lineStyle(2, C.slotEdge, 1).lineBetween(this.desc.x, y, this.desc.x + Math.min(this.statWidth, 200), y);
+      y += 10;
     }
+    this.statLines.forEach((line, i) => {
+      const st = stats[i];
+      line.setVisible(!!st).setY(y);
+      if (!st) return;
+      line.setText(st[0]).setColor(st[1] ? C.good : C.warn);
+      y += line.height + 6;
+    });
   }
 
   close(): void {

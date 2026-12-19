@@ -3,8 +3,8 @@ import { Inventory, moveStack } from './inventory';
 import type { ItemDef } from './types';
 
 const defs: ItemDef[] = [
-  { id: 'pipe', name: 'Pipe', category: 'scrap', maxStack: 10 },
-  { id: 'medkit', name: 'Medkit', category: 'valuable', maxStack: 3 },
+  { id: 'pipe', name: 'Pipe', maxStack: 10 },
+  { id: 'medkit', name: 'Medkit', maxStack: 3 },
 ];
 
 describe('Inventory', () => {
@@ -40,8 +40,8 @@ describe('Inventory', () => {
 });
 
 describe('moveStack', () => {
-  const all: ItemDef[] = [...defs, { id: 'key', name: 'Key', category: 'quest', maxStack: 1 }];
-  const crate = () => new Inventory(all, 6, { accepts: (d) => d.category !== 'quest' });
+  const all: ItemDef[] = [...defs, { id: 'key', name: 'Key', quest: true, maxStack: 1 }];
+  const crate = () => new Inventory(all, 6, { accepts: (d) => !d.quest });
 
   it('takes a whole stack from a crate into the backpack', () => {
     const box = crate();
@@ -97,14 +97,13 @@ describe('moveStack', () => {
     expect(back.count('pipe')).toBe(12);
     expect(back.count('medkit')).toBe(1);
     expect(back.usedSlots).toBe(3);
-    expect(back.totals()).toEqual({ scrap: 12, valuable: 1 });
   });
 });
 
 describe('Inventory.resize', () => {
   const all: ItemDef[] = [
-    { id: 'a', name: 'A', category: 'scrap', maxStack: 5 },
-    { id: 'b', name: 'B', category: 'scrap', maxStack: 1 },
+    { id: 'a', name: 'A', maxStack: 5 },
+    { id: 'b', name: 'B', maxStack: 1 },
   ];
   it('grows with empty slots and shrinks by moving things into free slots, merging stacks first', () => {
     const inv = new Inventory(all, 4);

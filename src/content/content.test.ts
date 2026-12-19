@@ -10,11 +10,10 @@ describe('content', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('uses only known categories and positive stacks', () => {
+  it('has positive stacks, and backpacks that are worn on the back', () => {
     for (const item of items) {
-      expect(['scrap', 'parts', 'valuable', 'quest', 'gear']).toContain(item.category);
-      if (item.category === 'gear') expect(item.equip, item.id).toBeTruthy();
       expect(item.maxStack).toBeGreaterThan(0);
+      if (item.bagSlots) expect(item.equip, item.id).toBe('backpack');
     }
   });
 
@@ -24,7 +23,7 @@ describe('content', () => {
       const entries = [...(table.always ?? []), ...(table.pool ?? [])];
       expect(entries.length, name).toBeGreaterThan(0);
       for (const e of entries) expect(ids, `${name}: ${e.item}`).toContain(e.item);
-      for (const e of entries) expect(items.find((i) => i.id === e.item)!.category, `${name}: ${e.item}`).not.toBe('quest');
+      for (const e of entries) expect(items.find((i) => i.id === e.item)!.quest, `${name}: ${e.item}`).toBeFalsy();
     }
   });
 

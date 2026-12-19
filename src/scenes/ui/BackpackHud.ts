@@ -63,7 +63,7 @@ export class BackpackHud {
     const scene = this.scene;
     const def = itemDef(itemId);
     const rare = def.rarity === 'rare';
-    const accent = rare ? 'rare' : def.category === 'quest' ? 'look' : 'item';
+    const accent = rare ? 'rare' : def.quest ? 'look' : 'item';
     const plus = scene.add.text(0, 0, `+${count}`, { fontFamily: UI_FONT, fontSize: '16px', color: UI.gold });
     const name = scene.add.text(0, 0, def.name, { fontFamily: UI_FONT, fontSize: '16px', color: rare ? UI.gold : UI.text });
     const slot = 12 * P;

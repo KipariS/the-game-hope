@@ -81,7 +81,7 @@ export class Container {
 
   constructor(defs: Map<string, ItemDef>, readonly table: LootTable) {
     // story items stay with her: a crate does not take them
-    this.inventory = new Inventory(defs, table.slots ?? DEFAULT_CRATE_SLOTS, { accepts: (d) => d.category !== 'quest' });
+    this.inventory = new Inventory(defs, table.slots ?? DEFAULT_CRATE_SLOTS, { accepts: (d) => !d.quest });
   }
 
   /** First search fills the crate from its table. Later searches just open it (it works as a stash). */

@@ -113,13 +113,6 @@ export class Inventory {
     return this.freeSlots === this.size;
   }
 
-  /** Total count of items per category (for the resource counters in the backpack). */
-  totals(): Record<string, number> {
-    const out: Record<string, number> = {};
-    for (const s of this.slots) if (s) out[this.def(s.itemId).category] = (out[this.def(s.itemId).category] ?? 0) + s.count;
-    return out;
-  }
-
   /**
    * Changes the number of slots (she put on or took off a backpack). Growing adds empty slots at the end.
    * Shrinking moves things from the slots that go away into free slots that stay (stacks of the same item

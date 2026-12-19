@@ -104,28 +104,13 @@ export class Gear {
     return def?.equip ? EQUIP_SLOTS.findIndex((slot, k) => slot === def.equip && this.worn.slots[k] === null) : -1;
   }
 
-  /**
-   * Takes a stack from a crate: gear goes straight onto her body if its place is free (a backpack found in a
-   * crate is put on at once), everything else into her carry slots.
-   */
+  /** Takes a stack from a crate into her carry slots. Gear is not put on by itself: the player does that (Ваня). */
   take(from: Inventory, index: number): MoveResult {
-    const s = from.slots[index];
-    if (!s) return { moved: 0 };
-    const place = this.freePlace(s.itemId);
-    return place >= 0 ? this.move(from, index, this.worn, place) : this.move(from, index, this.carry);
+    return this.move(from, index, this.carry);
   }
 
-  /** A thing picked up in the world: worn at once if it is gear and its place is free, else carried. */
-  pickUp(itemId: string): 'worn' | 'carried' | 'full' {
-    const def = this.defs.get(itemId);
-    if (def?.equip) {
-      const i = this.freePlace(itemId);
-      if (i >= 0) {
-        this.worn.slots[i] = { itemId, count: 1 };
-        this.carry.resize(this.capacity());
-        return 'worn';
-      }
-    }
+  /** A thing picked up in the world goes into her carry slots (gear too: she puts it on herself). */
+  pickUp(itemId: string): 'carried' | 'full' {
     return this.carry.add(itemId, 1) === 0 ? 'carried' : 'full';
   }
 

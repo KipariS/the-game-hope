@@ -5,12 +5,12 @@ import { LootState } from './loot';
 import type { ItemDef } from './types';
 
 const defs: ItemDef[] = [
-  { id: 'plank', name: 'Доска', category: 'scrap', maxStack: 10 },
-  { id: 'pipe', name: 'Труба', category: 'scrap', maxStack: 1 },
-  { id: 'key', name: 'Ключ', category: 'quest', maxStack: 1 },
-  { id: 'pack', name: 'Рюкзак', category: 'gear', maxStack: 1, equip: 'backpack', bagSlots: 6 },
-  { id: 'cap', name: 'Кепка', category: 'gear', maxStack: 1, equip: 'head' },
-  { id: 'ring', name: 'Кольцо', category: 'gear', maxStack: 1, equip: 'trinket' },
+  { id: 'plank', name: 'Доска', maxStack: 10 },
+  { id: 'pipe', name: 'Труба', maxStack: 1 },
+  { id: 'key', name: 'Ключ', quest: true, maxStack: 1 },
+  { id: 'pack', name: 'Рюкзак', maxStack: 1, equip: 'backpack', bagSlots: 6 },
+  { id: 'cap', name: 'Кепка', maxStack: 1, equip: 'head' },
+  { id: 'ring', name: 'Кольцо', maxStack: 1, equip: 'trinket' },
 ];
 const BACK = EQUIP_SLOTS.indexOf('backpack');
 const HEAD = EQUIP_SLOTS.indexOf('head');
@@ -24,9 +24,12 @@ describe('Gear', () => {
     expect(g.worn.isEmpty).toBe(true);
   });
 
-  it('a backpack picked up goes on her back and gives +6 slots', () => {
+  it('a backpack picked up goes into her slots; put on, it gives +6 slots', () => {
     const g = new Gear(defs);
-    expect(g.pickUp('pack')).toBe('worn');
+    expect(g.pickUp('pack')).toBe('carried');
+    expect(g.backpack).toBeUndefined();
+    expect(g.carry.size).toBe(6);
+    expect(g.toggle(g.carry, 0).moved).toBe(1);
     expect(g.backpack).toBe('pack');
     expect(g.carry.size).toBe(12);
     expect(g.has('pack')).toBe(true);
@@ -59,7 +62,7 @@ describe('Gear', () => {
 
   it('taking the backpack off moves its things into her pockets, or refuses if they do not fit', () => {
     const g = new Gear(defs);
-    g.pickUp('pack');
+    g.carry.add('pack', 1); g.toggle(g.carry, 0);
     g.carry.slots[9] = { itemId: 'plank', count: 2 };
     // 1 thing in the backpack row + the backpack itself: fits in 6
     expect(g.toggle(g.worn, BACK).moved).toBe(1);
@@ -77,8 +80,8 @@ describe('Gear', () => {
 
   it('moving a full backpack into a crate is refused, an empty one is fine', () => {
     const g = new Gear(defs);
-    const crate = new Inventory(defs, 6, { accepts: (d) => d.category !== 'quest' });
-    g.pickUp('pack');
+    const crate = new Inventory(defs, 6, { accepts: (d) => !d.quest });
+    g.carry.add('pack', 1); g.toggle(g.carry, 0);
     for (let i = 0; i < 8; i++) g.carry.add('pipe', 1);
     expect(g.move(g.worn, BACK, crate).refused).toBe('bagNotEmpty');
     expect(crate.isEmpty).toBe(true);
@@ -88,21 +91,19 @@ describe('Gear', () => {
     expect(g.carry.count('pipe')).toBe(5);
   });
 
-  it('a backpack taken from a crate goes on her back if she has none', () => {
+  it('a backpack taken from a crate is not put on by itself', () => {
     const g = new Gear(defs);
     const crate = new Inventory(defs, 6);
     crate.add('pack', 1);
-    crate.add('plank', 2);
     expect(g.take(crate, 0).moved).toBe(1);
-    expect(g.backpack).toBe('pack');
-    expect(g.carry.size).toBe(12);
-    expect(g.take(crate, 1).moved).toBe(2);
-    expect(g.carry.count('plank')).toBe(2);
+    expect(g.backpack).toBeUndefined();
+    expect(g.carry.count('pack')).toBe(1);
   });
 
   it('round-trips through JSON', () => {
     const a = new Gear(defs);
-    a.pickUp('pack');
+    a.carry.add('pack', 1);
+    a.toggle(a.carry, 0);
     a.carry.slots[10] = { itemId: 'plank', count: 4 };
     const b = new Gear(defs);
     b.load(JSON.parse(JSON.stringify(a.toJSON())));
