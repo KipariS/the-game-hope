@@ -783,11 +783,17 @@ export class LevelScene extends Phaser.Scene {
     return { state: stove ? 'dirty' : 'cold', fire, ash };
   }
 
+  /** A tool she can use right now: a hand tool (the shovel) must be in her hands, other tools just with her. */
+  private toolReady(id?: string): boolean {
+    if (!id) return false;
+    return itemDef(id).equip === 'hand' ? this.loot.gear.inHands(id) : this.loot.gear.has(id);
+  }
+
   /** What E does at a hearth, said on the plate over it. */
   private hearthPrompt(u: Usable): string {
     const h = u.hearth!;
     const has = (id?: string) => !!id && this.loot.gear.has(id);
-    if (h.state === 'dirty' && has(u.obj.props.dirty)) return 'hearth.clean';
+    if (h.state === 'dirty' && this.toolReady(u.obj.props.dirty)) return 'hearth.clean';
     if (h.state === 'cold' && has(u.obj.props.fuel) && has(u.obj.props.igniter)) return 'hearth.light';
     return 'inspect.prompt';
   }
@@ -810,6 +816,11 @@ export class LevelScene extends Phaser.Scene {
     if (h.state === 'dirty') {
       if (!this.loot.gear.has(dirty)) {
         this.say(t(u.obj.props.text ?? key), u.obj, 'warn');
+        return;
+      }
+      if (!this.toolReady(dirty)) {
+        // she has the shovel, but it has to be in her hands (Ваня): I → the shovel → E
+        this.say(t(`${key}.inHands`), u.obj, 'warn');
         return;
       }
       this.startWork(u, CLEAN_TIME, () => {

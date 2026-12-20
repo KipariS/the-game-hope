@@ -20,6 +20,8 @@ export interface ItemDef {
   tool?: boolean;
   /** Gear: where she wears it. */
   equip?: EquipSlot;
+  /** In the hands: 2 = takes both hands (the shovel). One hand if not set. */
+  hands?: 1 | 2;
   /** A backpack: how many carry slots it adds while she wears it. */
   bagSlots?: number;
 }

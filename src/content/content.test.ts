@@ -13,7 +13,7 @@ describe('content', () => {
   it('has positive stacks, and backpacks that are worn on the back', () => {
     for (const item of items) {
       expect(item.maxStack).toBeGreaterThan(0);
-      if (item.bagSlots) expect(item.equip, item.id).toBe('backpack');
+      if (item.bagSlots) expect(['backpack', 'bag'], item.id).toContain(item.equip);
     }
   });
 

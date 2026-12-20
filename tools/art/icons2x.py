@@ -410,12 +410,28 @@ def backpack_kids():
     return I.done()
 
 
+def shoulder_bag():
+    """A canvas bag on a long strap, worn across the shoulder: a flap with a brass clasp."""
+    I = Icon()
+    pts = [(16 - 11 * math.cos(math.pi * k / 10), 16 - 12 * math.sin(math.pi * k / 10)) for k in range(11)]
+    for p0, p1 in zip(pts, pts[1:]):                                                          # the strap: a long arch
+        I.rod(p0, p1, 1.8, 'pack_s', flat(0.05))
+    I.poly([(4, 15), (28, 15), (27, 27), (5, 27)], 'pack', vgrad(15, 27, 0.1, -0.35))
+    I.poly([(4, 15), (28, 15), (27, 21), (16, 23), (5, 21)], 'pack', vgrad(15, 23, 0.35, 0.0))  # flap
+    I.hline(5, 27, 15, 'pack', 0.45)
+    I.rect(14.5, 21, 17.5, 24, 'gold', flat(0.15))                                            # clasp
+    I.dot(15, 21, 'gold', 0.45)
+    I.rect(5, 26, 27, 28, 'pack', flat(-0.55))
+    return I.done()
+
+
 PAINTERS = {
     'scrap_pipe': scrap_pipe, 'scrap_plank': scrap_plank, 'scrap_cloth': scrap_cloth, 'scrap_nails': scrap_nails,
     'scrap_tape': scrap_tape, 'part_wires': part_wires, 'part_board': part_board, 'part_battery': part_battery,
     'part_tube': part_tube, 'valuable_medkit': valuable_medkit, 'valuable_bandage': valuable_bandage,
     'valuable_can': valuable_can, 'valuable_matches': valuable_matches, 'basement_key': basement_key,
     'shovel': shovel, 'backpack': backpack, 'knife': knife, 'backpack_kids': backpack_kids,
+    'shoulder_bag': shoulder_bag,
 }
 
 

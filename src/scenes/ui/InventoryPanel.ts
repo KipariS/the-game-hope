@@ -1,7 +1,9 @@
 // The things window, and the search window (a crate on the left, her things on the right).
 //
-// Things window: her body on the left (head, torso, legs, two trinkets, backpack around her figure), her carry
-// slots in the middle (6 of her own, +6 while she wears a backpack), the description on the right.
+// Things window: her body on the left (head, torso, legs, two trinkets, hands, backpack and bag around her figure),
+// the description on the right, her carry slots under them in blocks: pockets (always), then a divider and the
+// backpack's slots (locked, "Нужен рюкзак", until she wears one), then the bag's (only while she wears a bag).
+// A thing that can be worn lights up the body slots where it goes (both hands for the shovel).
 // Mouse: click a thing = pick it up, click a slot = put it there; drag = put it exactly there. E = put on / take off.
 // Search window: click a thing in the crate = take it, in her slots = put it into the crate; E = take everything.
 // Keys: arrows / WASD move the frame, Space or Enter = the same as a click, Esc / Tab / I = close.
@@ -10,7 +12,7 @@ import { GAME_HEIGHT, GAME_WIDTH, RENDER_SCALE } from '../../config';
 import { itemDef, t } from '../../content';
 import iconsJson from '../../content/item-icons.json';
 import itemsSheetUrl from '../../assets/sprites/items/items_16@2x.png';
-import { BASE_CARRY, slotLabelKey, type Gear, type MoveResult } from '../../core/gear';
+import { BASE_CARRY, HAND_LEFT, HAND_RIGHT, slotLabelKey, twoHanded, type CarryPart, type CarrySection, type Gear, type MoveResult } from '../../core/gear';
 import type { Inventory } from '../../core/inventory';
 import type { ItemDef } from '../../core/types';
 import { HEROINE, heroineTexture, NOPACK } from '../art/heroineSprites';
@@ -36,10 +38,14 @@ function stripColor(def: ItemDef): number | undefined {
   return def.quest ? 0xf6c66b : def.equip ? 0x7f8ea3 : undefined;
 }
 
-/** What a thing gives or takes, as separate lines under its description: [text, good?]. */
-export function itemStats(def: ItemDef): [string, boolean][] {
-  const out: [string, boolean][] = [];
+/** A stat line: good (green), bad (orange) or just a fact (pale: "В две руки"). */
+export type StatTone = boolean | 'info';
+
+/** What a thing gives or takes, as separate lines under its description: [text, tone]. */
+export function itemStats(def: ItemDef): [string, StatTone][] {
+  const out: [string, StatTone][] = [];
   const sign = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+  if (def.equip === 'hand') out.push([t(def.hands === 2 ? 'stat.twoHands' : 'stat.oneHand'), 'info']);
   if (def.bagSlots) out.push([withN(t('stat.bagSlots'), sign(def.bagSlots)), def.bagSlots > 0]);
   if (def.heal) out.push([withN(t('stat.heal'), sign(def.heal)), def.heal > 0]);
   return out;
@@ -56,8 +62,11 @@ const SMALL = 36;
 const GAP = 6;
 const ICON_SCALE = 2 / ICON_DENSITY;
 const DEPTH = 40;
-/** Her carry slots: one row of her own, one row for the backpack. */
+/** Her carry slots: rows of 6 (her pockets are one row; a bigger backpack just adds rows). */
 const CARRY_COLS = BASE_CARRY;
+/** A block of carry slots: its title above it, and a divider between two blocks. */
+const SEC_TITLE = 26;
+const SEC_GAP = 18;
 /** Her figure in the things window: twice her size in the world (whole screen pixels per texel). */
 const FIGURE_SCALE = 2;
 /**
@@ -94,7 +103,48 @@ const C = {
   dim: '#a19a88',
   warn: '#ec8a4a',
   good: '#9fca7a',
+  info: '#c9b98f',
+  /** A body slot where the selected thing can be worn. */
+  fits: 0x9fca7a,
+  fitsFill: 0x1f2a1a,
 };
+
+/** Where her carry slots go, block by block (in units from the top-left of the carry area). */
+interface CarryPlan {
+  cells: { x: number; y: number }[];
+  /** Block titles: which part, at what height (the top of the title line). */
+  heads: { part: CarryPart; section?: CarrySection; y: number }[];
+  /** Dividers between blocks. */
+  rules: number[];
+  /** The backpack's locked row while she has none. */
+  locked?: number;
+  h: number;
+}
+
+/** Pockets, then the backpack (or its locked row), then the bag if she wears one. */
+function planCarry(sections: CarrySection[]): CarryPlan {
+  const plan: CarryPlan = { cells: [], heads: [], rules: [], h: 0 };
+  let y = 0;
+  for (const part of ['pockets', 'pack', 'bag'] as const) {
+    const sec = sections.find((s) => s.part === part);
+    if (!sec && part !== 'pack') continue;
+    if (part !== 'pockets') {
+      plan.rules.push(y + SEC_GAP / 2 - GAP / 2);
+      y += SEC_GAP;
+    }
+    plan.heads.push({ part, section: sec, y });
+    y += SEC_TITLE;
+    if (!sec) {
+      plan.locked = y;
+      y += SLOT + GAP;
+      continue;
+    }
+    for (let k = 0; k < sec.size; k++) plan.cells[sec.start + k] = { x: (k % CARRY_COLS) * (SLOT + GAP), y: y + Math.floor(k / CARRY_COLS) * (SLOT + GAP) };
+    y += Math.ceil(sec.size / CARRY_COLS) * (SLOT + GAP);
+  }
+  plan.h = y - GAP;
+  return plan;
+}
 
 type GridKind = 'crate' | 'carry' | 'worn';
 
@@ -146,9 +196,6 @@ export interface InventoryPanelOptions {
   onClose: () => void;
 }
 
-/** Her carry slots: rows of CARRY_COLS. */
-const carryAt = (i: number) => ({ x: (i % CARRY_COLS) * (SLOT + GAP), y: Math.floor(i / CARRY_COLS) * (SLOT + GAP), w: SLOT, h: SLOT });
-
 export class InventoryPanel {
   private readonly scene: Phaser.Scene;
   private objects: Phaser.GameObjects.GameObject[] = [];
@@ -165,13 +212,13 @@ export class InventoryPanel {
   private desc!: Phaser.GameObjects.Text;
   private statRule!: Phaser.GameObjects.Graphics;
   private statLines: Phaser.GameObjects.Text[] = [];
+  /** The titles of the carry blocks ("Карманы 2/6"): their counts change as things move. */
+  private heads: { text: Phaser.GameObjects.Text; part: CarryPart; section?: CarrySection }[] = [];
   private statWidth = 0;
   private flash?: Phaser.GameObjects.Text;
   private closed = false;
-  /** The carry size the window was laid out for: a backpack put on / taken off lays it out again. */
-  private builtFor = 0;
-  /** And the backpack on her figure. */
-  private builtPack?: string;
+  /** The carry blocks and the backpack the window was laid out for: a backpack or bag put on / taken off lays it out again. */
+  private builtFor = '';
 
   constructor(scene: Phaser.Scene, private readonly opts: InventoryPanelOptions) {
     this.scene = scene;
@@ -204,20 +251,18 @@ export class InventoryPanel {
   private build(): void {
     const scene = this.scene;
     const crate = this.opts.crate;
-    const carry = this.gear.carry;
-    this.builtFor = carry.size;
-    this.builtPack = this.gear.backpack;
-    const noPack = !this.gear.backpack;
+    this.builtFor = this.layoutKey();
+    const plan = planCarry(this.gear.sections());
     const crateCols = 3;
     const gridW = (cols: number) => cols * SLOT + (cols - 1) * GAP;
     const rowsOf = (n: number, cols: number) => Math.ceil(n / cols);
     const gridH = (rows: number) => rows * (SLOT + GAP) - GAP;
     const pad = 24;
     const titleH = 28; // a grid's title sits above it
-    // with no backpack, the second row is drawn locked: so it is clear where the backpack's slots go
-    const carryRows = rowsOf(carry.size, CARRY_COLS) + (noPack ? 1 : 0);
+    // with no backpack, its row is drawn locked: so it is clear where the backpack's slots go
     const carryW = gridW(CARRY_COLS);
-    const carryH = gridH(carryRows);
+    // the first block title sits where a grid title would: level with the crate's in the search window
+    const carryH = plan.h - SEC_TITLE;
     const infoW = crate ? 0 : 230;
     const topW = crate ? gridW(crateCols) + 44 + carryW : BODY_W + 20 + infoW;
     const contentW = Math.max(topW, carryW);
@@ -230,8 +275,7 @@ export class InventoryPanel {
     const topY = y; // body area / crate + carry grids
     y += crate ? Math.max(gridH(rowsOf(crate.inventory.size, crateCols)), carryH) : BODY_H;
     y += 16;
-    const carryTitleY = y;
-    const carryY = crate ? topY : y + titleH;
+    const carryY = crate ? topY : y + SEC_TITLE; // the top of her first row of slots
     if (!crate) y = carryY + carryH + 10;
     const infoY = crate ? y : topY;
     if (crate) y += 130; // the description (and what the thing gives) under the grids
@@ -260,13 +304,10 @@ export class InventoryPanel {
       carryX = x0 + gridW(crateCols) + 44;
       // an arrow between the two: things go from the crate to her
       this.add(scene.add.text(carryX - 22, oy + topY + SLOT / 2, '→', { fontFamily: FONT, fontSize: '26px', color: C.dim }).setOrigin(0.5));
-      this.addGrid('carry', carry, carryX, oy + carryY, t('inv.bag'), carryAt);
     } else {
       this.addBody(x0, oy + topY);
-      this.addGrid('carry', carry, carryX, oy + carryY, t('inv.bag'), carryAt);
-      this.grid('carry')!.title!.setY(oy + carryTitleY + titleH - 8);
     }
-    if (noPack) this.addLockedRow(carryX, oy + carryY + rowsOf(carry.size, CARRY_COLS) * (SLOT + GAP));
+    this.addCarry(plan, carryX, oy + carryY - SEC_TITLE);
 
     // description: on the right of her figure, or under the grids in the search window
     const infoX = crate ? x0 : x0 + BODY_W + 20;
@@ -333,6 +374,32 @@ export class InventoryPanel {
         scene.add.text(c.x, c.y, label, { fontFamily: FONT, fontSize: small ? '14px' : '10px', color: '#6e5850', align: 'center' }).setOrigin(0.5),
       );
     });
+  }
+
+  /**
+   * Her carry slots in blocks (see planCarry): one grid for all of them, a title over each block, a stitched
+   * divider between blocks, and the backpack's locked row while she has none.
+   */
+  private addCarry(plan: CarryPlan, x: number, y: number): void {
+    const grid = this.addGrid('carry', this.gear.carry, x, y, '', (i) => ({ ...plan.cells[i], w: SLOT, h: SLOT }));
+    grid.title?.setVisible(false);
+    const w = CARRY_COLS * (SLOT + GAP) - GAP;
+    const g = this.add(this.scene.add.graphics());
+    g.lineStyle(2, C.panelEdge, 0.8);
+    for (const ry of plan.rules) for (let dx = 0; dx < w; dx += 10) g.lineBetween(x + dx, y + ry, x + Math.min(dx + 5, w), y + ry);
+    this.heads = plan.heads.map((h) => ({
+      part: h.part,
+      section: h.section,
+      text: this.add(
+        this.scene.add.text(x, y + h.y + SEC_TITLE - 8, '', { fontFamily: FONT, fontSize: '16px', color: h.section ? C.text : C.dim }).setOrigin(0, 1),
+      ),
+    }));
+    if (plan.locked !== undefined) this.addLockedRow(x, y + plan.locked);
+  }
+
+  /** What the window was laid out for: the carry blocks and the backpack on her figure. */
+  private layoutKey(): string {
+    return JSON.stringify([this.gear.sections(), this.gear.backpack]);
   }
 
   /** The backpack's row while she has none: dim, dashed slots and what would open them. */
@@ -419,6 +486,7 @@ export class InventoryPanel {
       this.held = undefined;
       press.cell.icon.setAlpha(0.3);
       this.ghost!.setFrame(iconFrame(press.cell.grid.inv.slots[press.cell.index]!.itemId)).setVisible(true).setAlpha(0.9);
+      this.refresh(); // light up where it can be worn
     }
     if (press.dragging) this.ghost!.setPosition(x, y);
   }
@@ -594,10 +662,11 @@ export class InventoryPanel {
   /** After a change: lay the window out again if the backpack changed the carry slots, else just redraw. */
   private after(): void {
     if (this.closed) return;
-    if (this.gear.carry.size !== this.builtFor || this.gear.backpack !== this.builtPack) {
+    if (this.layoutKey() !== this.builtFor) {
       for (const o of this.objects) o.destroy();
       this.objects = [];
       this.grids = [];
+      this.heads = [];
       this.flash = undefined;
       const max = this.cursor.grid === 'carry' ? this.gear.carry.size - 1 : Infinity;
       this.cursor = { ...this.cursor, index: Math.min(this.cursor.index, max) };
@@ -610,23 +679,35 @@ export class InventoryPanel {
 
   /** Redraws every slot from the inventories (they are the truth; this is only a view). */
   refresh(): void {
+    const carry = this.gear.carry;
+    for (const h of this.heads) {
+      const sec = h.section;
+      const used = sec ? carry.slots.slice(sec.start, sec.start + sec.size).filter((s) => s !== null).length : 0;
+      h.text.setText(t(`inv.part.${h.part}`) + (sec ? `  ${used}/${sec.size}` : ''));
+    }
+    // the thing being looked at, carried in hand or dragged: the body slots where it can be worn light up
+    const fits = new Set(this.focusItem() ? this.gear.placesFor(this.focusItem()!) : []);
+    const right = this.gear.worn.slots[HAND_RIGHT];
+    const bothHands = right && twoHanded(itemDef(right.itemId)) ? right : undefined;
     for (const g of this.grids) {
-      const used = g.inv.usedSlots;
-      g.title?.setText(g.kind === 'carry' ? `${g.titleText}  ${used}/${g.inv.size}` : g.titleText);
+      g.title?.setText(g.titleText);
       for (const c of g.cells) {
         const s = g.inv.slots[c.index];
         const def = s ? itemDef(s.itemId) : undefined;
-        c.icon.setVisible(!!s);
-        c.label?.setVisible(!s);
-        if (s) c.icon.setFrame(iconFrame(s.itemId));
+        // the left hand while the shovel takes both: a faint copy of it
+        const echo = g.kind === 'worn' && c.index === HAND_LEFT && !s ? bothHands : undefined;
+        c.icon.setVisible(!!s || !!echo);
+        c.label?.setVisible(!s && !echo);
+        if (s || echo) c.icon.setFrame(iconFrame((s ?? echo)!.itemId));
         const held = this.held?.grid === g.kind && this.held.index === c.index;
-        if (!this.press?.dragging || this.press.cell !== c) c.icon.setAlpha(held ? 0.45 : 1);
+        if (!this.press?.dragging || this.press.cell !== c) c.icon.setAlpha(echo ? 0.3 : held ? 0.45 : 1);
         c.count.setText(s && s.count > 1 ? String(s.count) : '');
         const strip = def ? stripColor(def) : undefined;
         c.strip.setVisible(strip !== undefined).setFillStyle(strip ?? 0, 0.9);
         const rare = def?.rarity === 'rare';
-        const edge = rare ? RARE : g.kind === 'worn' ? C.wornEdge : C.slotEdge;
-        c.bg.setStrokeStyle(2, edge, rare ? 0.9 : 1).setFillStyle(rare ? 0x2b2117 : C.slot);
+        const lit = g.kind === 'worn' && fits.has(c.index);
+        const edge = lit ? C.fits : rare ? RARE : g.kind === 'worn' ? C.wornEdge : C.slotEdge;
+        c.bg.setStrokeStyle(lit ? 3 : 2, edge, rare && !lit ? 0.9 : 1).setFillStyle(lit ? C.fitsFill : rare ? 0x2b2117 : C.slot);
       }
     }
     const cell = this.cell(this.cursor) ?? this.grids.find((g) => g.cells.length)!.cells[0];
@@ -646,13 +727,23 @@ export class InventoryPanel {
       this.questTag.setVisible(false);
       this.desc.setY(this.name.y + 28);
       this.name.setText(cell.grid.kind === 'worn' ? capital(t(slotLabelKey(cell.index))) : '');
-      this.desc.setText(this.isSearch ? '' : t(cell.grid.kind === 'worn' ? 'inv.emptyWorn' : 'inv.emptySlot'));
+      const busy = cell.grid.kind === 'worn' && cell.index === HAND_LEFT ? bothHands : undefined;
+      this.desc.setText(
+        busy ? t('inv.handBusy').split('{name}').join(itemDef(busy.itemId).name) : this.isSearch ? '' : t(cell.grid.kind === 'worn' ? 'inv.emptyWorn' : 'inv.emptySlot'),
+      );
       this.showStats([]);
     }
   }
 
+  /** The thing the player is about to put somewhere: dragged, held, or under the frame (not one she wears). */
+  private focusItem(): string | undefined {
+    if (this.press?.dragging) return this.press.cell.grid.inv.slots[this.press.cell.index]?.itemId;
+    const at = this.held ?? (this.cursor.grid !== 'worn' ? this.cursor : undefined);
+    return at ? this.grid(at.grid)?.inv.slots[at.index]?.itemId : undefined;
+  }
+
   /** The stat lines under the description, after a thin divider; hidden when the thing gives nothing. */
-  private showStats(stats: [string, boolean][]): void {
+  private showStats(stats: [string, StatTone][]): void {
     const g = this.statRule.clear();
     let y = this.desc.y + this.desc.height + 10;
     if (stats.length) {
@@ -663,7 +754,7 @@ export class InventoryPanel {
       const st = stats[i];
       line.setVisible(!!st).setY(y);
       if (!st) return;
-      line.setText(st[0]).setColor(st[1] ? C.good : C.warn);
+      line.setText(st[0]).setColor(st[1] === 'info' ? C.info : st[1] ? C.good : C.warn);
       y += line.height + 6;
     });
   }
