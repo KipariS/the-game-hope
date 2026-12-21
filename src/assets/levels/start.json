@@ -10,7 +10,7 @@
  "tileheight": 32,
  "infinite": false,
  "nextlayerid": 5,
- "nextobjectid": 100,
+ "nextobjectid": 101,
  "properties": [
   {
    "name": "name",
@@ -22689,6 +22689,45 @@
        "name": "side",
        "type": "string",
        "value": "outside"
+      }
+     ]
+    },
+    {
+     "id": 100,
+     "name": "shoulder_bag",
+     "type": "pickup",
+     "x": 4474,
+     "y": 704,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true,
+     "properties": [
+      {
+       "name": "item",
+       "type": "string",
+       "value": "shoulder_bag"
+      },
+      {
+       "name": "look",
+       "type": "string",
+       "value": "shoulder_bag"
+      },
+      {
+       "name": "text",
+       "type": "string",
+       "value": "pickup.shoulder_bag"
+      },
+      {
+       "name": "side",
+       "type": "string",
+       "value": "outside"
+      },
+      {
+       "name": "glint",
+       "type": "string",
+       "value": "wall:4,-13"
       }
      ]
     },

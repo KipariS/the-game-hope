@@ -30,6 +30,7 @@ import knifeHandUrl from '../assets/sprites/props/knife_hand@2x.png';
 import noteKnifeUrl from '../assets/sprites/props/note_knife@2x.png';
 import noteFallenUrl from '../assets/sprites/props/note_fallen@2x.png';
 import backpackKidsUrl from '../assets/sprites/props/backpack_kids@2x.png';
+import shoulderBagUrl from '../assets/sprites/props/shoulder_bag@2x.png';
 import dogParams from '../content/dog.json';
 import healthParams from '../content/health.json';
 import { Health } from '../core/health';
@@ -232,6 +233,7 @@ export class LevelScene extends Phaser.Scene {
     loadArt(this, 'note-knife', noteKnifeUrl);
     loadArt(this, 'note-fallen', noteFallenUrl);
     loadArt(this, 'prop-backpack_kids', backpackKidsUrl);
+    loadArt(this, 'prop-shoulder_bag', shoulderBagUrl);
     this.load.spritesheet(HEARTS_TEXTURE, heartsUrl, { frameWidth: 9, frameHeight: 8 });
     preloadFire(this);
     preloadDog(this);
